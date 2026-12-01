@@ -1,0 +1,17 @@
+# Proposed software attribution; confirm with coauthors before release.
+cff-version: 1.2.0
+message: "If you use this analysis code, please cite the versioned software archive and accompanying article."
+title: "Cofilin RNA-seq analysis"
+type: software
+authors:
+  - family-names: Natua
+    given-names: Subhashis
+    orcid: "https://orcid.org/0000-0003-3973-2842"
+repository-code: "https://github.com/snatua/cofilin-rnaseq-analysis"
+abstract: "RNA-seq processing, differential expression and visualization for Cofilin dosage and heat-stress adaptation in Drosophila melanogaster embryos."
+keywords:
+  - RNA-seq
+  - Drosophila melanogaster
+  - Cofilin
+  - heat stress
+  - differential expression

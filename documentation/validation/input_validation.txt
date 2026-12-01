@@ -1,0 +1,10 @@
+PASS: 39 count files; 17633 genes; identical row order; valid integer counts.
+comparison	tested	up	down	filter_difference	assigned_only_filter_difference	max_BH_error	status
+WTC32vsWT18	7598	1967	1654	0	57	1.28e-15	PASS
+WTA32vsWT18	7592	2052	1931	0	53	1.22e-15	PASS
+HetC32vsHet18	7830	820	716	0	102	1.67e-15	PASS
+HetA32vsHet18	7843	344	273	0	93	1.94e-15	PASS
+Het18vsWT18	7664	592	314	0	105	1.89e-15	PASS
+HetC32vsWTC32	7723	694	297	0	74	1.83e-15	PASS
+HetA32vsWTA32	7824	2109	1413	0	69	1.22e-15	PASS
+PASS: all 7 comparisons; full edgeR model rerun still required.

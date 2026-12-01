@@ -1,0 +1,279 @@
+---
+title: "Multidimensional scaling and sequencing-run assessment"
+output: html_notebook
+---
+
+The original 39-sample overview, 16-sample 18°C batch comparison with four Ore-R controls, and 12-sample comparison without Ore-R. The original MDS filtering, normalization and plotting choices are retained.
+
+```{r setup, include=FALSE}
+root <- Sys.getenv("COFILIN_ROOT", unset = getwd())
+root <- normalizePath(root, mustWork = TRUE)
+while (!file.exists(file.path(root, "metadata", "samples.tsv"))) {
+  parent <- dirname(root)
+  if (identical(parent, root)) stop("Cannot locate repository; set COFILIN_ROOT.")
+  root <- parent
+}
+source(file.path(root, "analysis", "common.R"), local = TRUE)
+library(edgeR)
+library(ggplot2)
+mds_dir <- make_output_dir("mds")
+```
+
+## MDS_all_groups
+
+```{r MDS_all_groups}
+counts <- count_files_for("MDS_all_groups")
+dge <- readDGE(counts, header=FALSE)
+MetaTags <- grep("^__", rownames(dge))
+dge = dge[-MetaTags,]
+dim(dge)
+group <- as.factor(rep(c("WT_18", "WT_32","WT_T32", "Het_18", "Het_32", "Het_T32", "BC_WTgroup", "BC_Hetgroup"), c(6,5,6, 6, 6, 6,2,2)))
+dge$samples$group <- group
+keep <- rowSums(cpm(dge) > 1) >= 2
+dge <- dge[keep, ]
+dim(dge)
+#Perform TMM normalization
+TMM = calcNormFactors(dge, method="TMM")
+#par(mfrow=c(1,2))
+plotMDS(TMM, col = rep(c('red', 'orange',"blue", "black", "pink", "firebrick", "salmon", "magenta"), times = c(6,5,6, 6, 6, 6,2,2)), cex=0.6)
+title(main="Sample groups")
+plotMDS(TMM, labels=group, col = rep(c('red', 'orange',"blue", "black", "pink", "firebrick", "salmon", "magenta"), times = c(6,5,6, 6, 6, 6,2,2)), cex=0.6)
+title(main="Sample groups")
+```
+
+## MDS_with_OreR
+
+```{r MDS_with_OreR}
+counts <- count_files_for("MDS_with_OreR")
+dge <- readDGE(counts, header=FALSE)
+MetaTags <- grep("^__", rownames(dge))
+dge = dge[-MetaTags,]
+dim(dge)
+group <- as.factor(rep(c("WT_18", "Het_18", "BC_WTgroup", "BC_Hetgroup"), c(6,6,2,2)))
+dge$samples$group <- group
+keep <- rowSums(cpm(dge) > 1) >= 2
+dge <- dge[keep, ]
+dim(dge)
+#Perform TMM normalization
+TMM = calcNormFactors(dge, method="TMM")
+#par(mfrow=c(1,2))
+plotMDS(TMM, col = rep(c('red', 'orange',"blue", "black"), times = c(6,6,2,2)), cex=0.6)
+title(main="Sample groups")
+plotMDS(TMM, labels=group, col = rep(c('red', 'orange',"blue", "black"), times = c(6,6,2,2)), cex=0.6)
+title(main="Sample groups")
+
+
+# ---------------- Sample annotation ----------------
+sample_info <- data.frame(
+  sample = basename(counts),
+  group = c(
+    rep("WT 18°C", 6),
+    rep("Het 18°C", 6),
+    rep("OreR control", 4)
+  ),
+  batch = c(
+    rep("WT run", 6),
+    rep("Het run", 6),
+    "WT run", "WT run", "Het run", "Het run"
+  ),
+  stringsAsFactors = FALSE
+)
+
+# Set desired legend/order explicitly
+sample_info$group <- factor(
+  sample_info$group,
+  levels = c("WT 18°C", "Het 18°C", "OreR control")
+)
+
+sample_info$batch <- factor(
+  sample_info$batch,
+  levels = c("WT run", "Het run")
+)
+
+# ---------------- MDS coordinates ----------------
+mds <- plotMDS(TMM, plot = FALSE)
+
+mds_df <- data.frame(
+  Dim1   = mds$x,
+  Dim2   = mds$y,
+  group  = sample_info$group,
+  batch  = sample_info$batch,
+  sample = sample_info$sample
+)
+
+# ---------------- Axis labels ----------------
+x_lab <- "Leading logFC dim 1"
+y_lab <- "Leading logFC dim 2"
+
+if (!is.null(mds$var.explained)) {
+  x_lab <- paste0("Leading logFC dim 1 (", round(100 * mds$var.explained[1], 0), "%)")
+  y_lab <- paste0("Leading logFC dim 2 (", round(100 * mds$var.explained[2], 0), "%)")
+}
+
+# ---------------- Plot ----------------
+p_mds <- ggplot(mds_df, aes(Dim1, Dim2)) +
+  geom_point(
+    aes(fill = group, shape = batch),
+    size = 3.8,
+    color = "black",
+    stroke = 0.5
+  ) +
+  scale_fill_manual(
+    breaks = c("WT 18°C", "Het 18°C", "OreR control"),
+    values = c(
+      "WT 18°C"      = "#d73027",
+      "Het 18°C"     = "#fdae61",
+      "OreR control" = "#74add1"
+    ),
+    labels = c(
+      "WT 18°C",
+      expression(italic(cofilin)~"+/-"~"18°C"),
+      "OreR control"
+    )
+  ) +
+  scale_shape_manual(
+    breaks = c("WT run", "Het run"),
+    values = c(
+      "WT run"  = 21,
+      "Het run" = 24
+    ),
+    labels = c(
+      "WT run",
+      expression(italic(cofilin)~"+/-"~"run")
+    )
+  ) +
+  guides(
+    fill = guide_legend(
+      order = 1,
+      override.aes = list(shape = 21, color = "black", size = 4)
+    ),
+    shape = guide_legend(
+      order = 2,
+      override.aes = list(fill = "grey85", color = "black", size = 4)
+    )
+  ) +
+  labs(
+    x = x_lab,
+    y = y_lab,
+    fill = NULL,
+    shape = "Sequencing run"
+  ) +
+  theme_classic(base_size = 12) +
+  theme(
+    axis.title = element_text(size = 12),
+    axis.text = element_text(size = 10, color = "black"),
+    legend.position = "right",
+    legend.title = element_text(size = 10),
+    legend.text = element_text(size = 9),
+    legend.box = "vertical"
+  )
+
+p_mds
+ggsave(file.path(mds_dir, "MDSwithOreR.pdf"), plot = p_mds, width = 4.5, height = 4)
+write.csv(mds_df, file.path(mds_dir, "mds_df.csv"), row.names = FALSE)
+```
+
+## MDS_without_OreR
+
+```{r MDS_without_OreR}
+counts <- count_files_for("MDS_without_OreR")
+dge <- readDGE(counts, header=FALSE)
+MetaTags <- grep("^__", rownames(dge))
+dge = dge[-MetaTags,]
+dim(dge)
+group <- as.factor(rep(c("WT_18", "Het_18"), c(6,6)))
+dge$samples$group <- group
+keep <- rowSums(cpm(dge) > 1) >= 2
+dge <- dge[keep, ]
+dim(dge)
+#Perform TMM normalization
+TMM = calcNormFactors(dge, method="TMM")
+par(mfrow=c(1,2))
+plotMDS(TMM, col = rep(c('red', 'orange'), each = 6), cex=0.6)
+title(main="Sample groups")
+plotMDS(TMM, labels=group, col = rep(c('red', 'orange'), each = 6), cex=0.6)
+title(main="Sample groups")
+
+
+# ---------------- Sample annotation ----------------
+sample_info <- data.frame(
+  sample = basename(counts),
+  group = c(
+    rep("WT 18°C", 6),
+    rep("Het 18°C", 6)
+  ),
+  stringsAsFactors = FALSE
+)
+
+sample_info$group <- factor(
+  sample_info$group,
+  levels = c("WT 18°C", "Het 18°C")
+)
+
+# ---------------- MDS coordinates ----------------
+mds <- plotMDS(TMM, plot = FALSE)
+
+mds_df <- data.frame(
+  Dim1   = mds$x,
+  Dim2   = mds$y,
+  group  = sample_info$group,
+  sample = sample_info$sample
+)
+
+# ---------------- Axis labels ----------------
+x_lab <- "Leading logFC dim 1"
+y_lab <- "Leading logFC dim 2"
+
+if (!is.null(mds$var.explained)) {
+  x_lab <- paste0("Leading logFC dim 1 (", round(100 * mds$var.explained[1], 0), "%)")
+  y_lab <- paste0("Leading logFC dim 2 (", round(100 * mds$var.explained[2], 0), "%)")
+}
+
+# ---------------- Clean manuscript-style plot ----------------
+p_mds <- ggplot(mds_df, aes(Dim1, Dim2)) +
+  geom_point(
+    aes(fill = group),
+    shape = 21,
+    size = 3.8,
+    color = "black",
+    stroke = 0.5
+  ) +
+  scale_fill_manual(
+    breaks = c("WT 18°C", "Het 18°C"),
+    values = c(
+      "WT 18°C"  = "#d73027",
+      "Het 18°C" = "#fdae61"
+    ),
+    labels = c(
+      "WT 18°C",
+      expression(italic(cofilin)~"+/-"~"18°C")
+    )
+  ) +
+  guides(
+    fill = guide_legend(
+      override.aes = list(shape = 21, color = "black", size = 4)
+    )
+  ) +
+  labs(
+    x = x_lab,
+    y = y_lab,
+    fill = NULL
+  ) +
+  theme_classic(base_size = 12) +
+  theme(
+    axis.title = element_text(size = 12),
+    axis.text = element_text(size = 10, color = "black"),
+    legend.position = "right",
+    legend.title = element_text(size = 10),
+    legend.text = element_text(size = 9),
+    legend.box = "vertical"
+  )
+
+p_mds
+ggsave(file.path(mds_dir, "MDSwithoutOreR.pdf"), plot = p_mds, width = 4.5, height = 4)
+write.csv(mds_df, file.path(mds_dir, "mds_without_OreR.csv"), row.names = FALSE)
+```
+
+```{r session-info}
+capture.output(sessionInfo(), file = file.path(mds_dir, "sessionInfo.txt"))
+```

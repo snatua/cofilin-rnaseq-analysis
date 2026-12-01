@@ -1,0 +1,182 @@
+---
+title: "UpSet plots"
+output: html_notebook
+---
+
+Original Chronic and Acute 32°C sets, intersection order, colors and plot dimensions are retained.
+
+```{r setup, include=FALSE}
+root <- Sys.getenv("COFILIN_ROOT", unset = getwd())
+root <- normalizePath(root, mustWork = TRUE)
+while (!file.exists(file.path(root, "metadata", "samples.tsv"))) {
+  parent <- dirname(root)
+  if (identical(parent, root)) stop("Cannot locate repository; set COFILIN_ROOT.")
+  root <- parent
+}
+source(file.path(root, "analysis", "common.R"), local = TRUE)
+dge_dir <- file.path(results_dir, "dge")
+output_dir <- make_output_dir("upset")
+```
+
+## Chronic heat stress
+
+```{r upset-chronic}
+suppressPackageStartupMessages({
+  library(ComplexHeatmap)
+  library(readr)
+  library(dplyr)
+  library(grid)   # unit(), gpar()
+})
+
+base_dir <- dge_dir
+
+# Helper: read FlyBaseID column as a clean unique vector
+get_ids <- function(path, id_col = "FlyBaseID") {
+  df <- readr::read_tsv(path, show_col_types = FALSE)
+  stopifnot(id_col %in% names(df))
+  unique(df[[id_col]][!is.na(df[[id_col]]) & df[[id_col]] != ""])
+}
+
+listInput <- list(
+  `WTC32 vs WT18:Up`   = get_ids(file.path(base_dir, "WTC32vsWT18_Up_nc.txt")),
+  `WTC32 vs WT18:Dn`   = get_ids(file.path(base_dir, "WTC32vsWT18_Dn_nc.txt")),
+  `Het18 vs WT18:Up`   = get_ids(file.path(base_dir, "Het18vsWT18_Up_nc.txt")),
+  `Het18 vs WT18:Dn`   = get_ids(file.path(base_dir, "Het18vsWT18_Dn_nc.txt")),
+  `HetC32 vs Het18:Up` = get_ids(file.path(base_dir, "HetC32vsHet18_Up_nc.txt")),
+  `HetC32 vs Het18:Dn` = get_ids(file.path(base_dir, "HetC32vsHet18_Dn_nc.txt"))
+)
+
+m <- make_comb_mat(listInput)
+cs <- comb_size(m)
+
+set_order_correct <- c(
+  "WTC32 vs WT18:Up","WTC32 vs WT18:Dn",
+  "Het18 vs WT18:Up","Het18 vs WT18:Dn",
+  "HetC32 vs Het18:Up","HetC32 vs Het18:Dn"
+)
+
+set_colors <- c(
+  "WTC32 vs WT18:Up"   = "#0073C2FF",
+  "WTC32 vs WT18:Dn"   = "#0073C2FF",
+  "Het18 vs WT18:Up"   = "firebrick",
+  "Het18 vs WT18:Dn"   = "firebrick",
+  "HetC32 vs Het18:Up" = "goldenrod",
+  "HetC32 vs Het18:Dn" = "goldenrod"
+)
+
+pdf(file.path(output_dir, "UpSet_C32_HetWT_ComplexHeatmap.pdf"), onefile = FALSE, width = 10, height = 6)
+
+upset_plot <- UpSet(
+  m,
+  set_order  = set_order_correct,
+  comb_order = order(comb_degree(m), -cs),
+  comb_col   = "#CD534CFF",
+
+  top_annotation = upset_top_annotation(
+    m,
+    add_numbers = TRUE,
+    ylim = c(0, max(cs) + 200),
+    annotation_name_gp   = gpar(fontsize = 14),
+    annotation_name_side = "left",
+    axis_param           = list(side = "left"),
+    height = unit(9, "cm")
+  ),
+
+  right_annotation = upset_right_annotation(
+    m,
+    add_numbers = TRUE,
+    ylim = c(0, 1800),
+    gp = gpar(fill = set_colors[set_name(m)]),
+    annotation_name_side = "top",
+    axis_param           = list(side = "top")
+  ),
+
+  width = unit(14, "cm")
+)
+
+ComplexHeatmap::draw(upset_plot)
+dev.off()
+```
+
+## Acute heat stress
+
+```{r upset-acute}
+suppressPackageStartupMessages({
+  library(ComplexHeatmap)
+  library(readr)
+  library(dplyr)
+  library(grid)
+})
+
+base_dir <- dge_dir
+
+get_ids <- function(path, id_col = "FlyBaseID") {
+  df <- readr::read_tsv(path, show_col_types = FALSE)
+  stopifnot(id_col %in% names(df))
+  unique(df[[id_col]][!is.na(df[[id_col]]) & df[[id_col]] != ""])
+}
+
+listInput <- list(
+  `WTA32 vs WT18:Up`   = get_ids(file.path(base_dir, "WTA32vsWT18_Up_nc.txt")),
+  `WTA32 vs WT18:Dn`   = get_ids(file.path(base_dir, "WTA32vsWT18_Dn_nc.txt")),
+  `Het18 vs WT18:Up`   = get_ids(file.path(base_dir, "Het18vsWT18_Up_nc.txt")),
+  `Het18 vs WT18:Dn`   = get_ids(file.path(base_dir, "Het18vsWT18_Dn_nc.txt")),
+  `HetA32 vs Het18:Up` = get_ids(file.path(base_dir, "HetA32vsHet18_Up_nc.txt")),
+  `HetA32 vs Het18:Dn` = get_ids(file.path(base_dir, "HetA32vsHet18_Dn_nc.txt"))
+)
+
+m <- make_comb_mat(listInput)
+cs <- comb_size(m)
+
+set_order_correct <- c(
+  "WTA32 vs WT18:Up","WTA32 vs WT18:Dn",
+  "Het18 vs WT18:Up","Het18 vs WT18:Dn",
+  "HetA32 vs Het18:Up","HetA32 vs Het18:Dn"
+)
+
+set_colors <- c(
+  "WTA32 vs WT18:Up"   = "#0073C2FF",
+  "WTA32 vs WT18:Dn"   = "#0073C2FF",
+  "Het18 vs WT18:Up"   = "firebrick",
+  "Het18 vs WT18:Dn"   = "firebrick",
+  "HetA32 vs Het18:Up" = "goldenrod",
+  "HetA32 vs Het18:Dn" = "goldenrod"
+)
+
+pdf(file.path(output_dir, "UpSet_A32_HetWT_ComplexHeatmap.pdf"), onefile = FALSE, width = 10, height = 6)
+
+upset_plot <- UpSet(
+  m,
+  set_order  = set_order_correct,
+  comb_order = order(comb_degree(m), -cs),
+  comb_col   = "#CD534CFF",
+
+  top_annotation = upset_top_annotation(
+    m,
+    add_numbers = TRUE,
+    ylim = c(0, max(cs) + 200),
+    annotation_name_gp   = gpar(fontsize = 14),
+    annotation_name_side = "left",
+    axis_param           = list(side = "left"),
+    height = unit(9, "cm")
+  ),
+
+  right_annotation = upset_right_annotation(
+    m,
+    add_numbers = TRUE,
+    ylim = c(0, 1800),
+    gp = gpar(fill = set_colors[set_name(m)]),
+    annotation_name_side = "top",
+    axis_param           = list(side = "top")
+  ),
+
+  width = unit(14, "cm")
+)
+
+ComplexHeatmap::draw(upset_plot)
+dev.off()
+```
+
+```{r session-info}
+capture.output(sessionInfo(), file = file.path(output_dir, "sessionInfo.txt"))
+```

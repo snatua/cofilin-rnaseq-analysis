@@ -1,0 +1,1554 @@
+---
+title: "Alluvial plots"
+output: html_notebook
+---
+
+Original union-of-tested-genes logic, Absent stratum, NS-to-NS removal and all ten plotting/export chunks are retained. PNG and later PDF/SVG variants are not silently deduplicated.
+
+```{r setup, include=FALSE}
+root <- Sys.getenv("COFILIN_ROOT", unset = getwd())
+root <- normalizePath(root, mustWork = TRUE)
+while (!file.exists(file.path(root, "metadata", "samples.tsv"))) {
+  parent <- dirname(root)
+  if (identical(parent, root)) stop("Cannot locate repository; set COFILIN_ROOT.")
+  root <- parent
+}
+source(file.path(root, "analysis", "common.R"), local = TRUE)
+dge_dir <- file.path(results_dir, "dge")
+output_dir <- make_output_dir("alluvial")
+```
+
+## Original analysis block 1
+
+```{r alluvial-1}
+# ============================================================
+# Alluvial plot: overlap fractions of Up/Dn/NS between 2 DGEs
+# with UNION of genes + explicit "Absent" stratum
+#   hetA32 vs WTA32  AND  hetC32 vs WTC32
+# ============================================================
+# Make sure dplyr versions of common verbs are used
+select <- dplyr::select
+filter <- dplyr::filter
+mutate <- dplyr::mutate
+summarise <- dplyr::summarise
+count <- dplyr::count
+
+suppressPackageStartupMessages({
+  library(dplyr)
+  library(readr)
+  library(stringr)
+  library(ggplot2)
+  library(ggalluvial)
+  library(scales)
+})
+
+fA <- file.path(dge_dir, "HetA32vsWTA32_All_nc.txt")
+fC <- file.path(dge_dir, "HetC32vsWTC32_All_nc.txt")
+
+# ---- Helpers ----
+clean_reg <- function(x) {
+  x <- str_trim(as.character(x))
+  x <- str_to_lower(x)
+
+  dplyr::case_when(
+    x %in% c("upregulated", "up", "u") ~ "Upregulated",
+    x %in% c("downregulated", "down", "dn", "d") ~ "Downregulated",
+    x %in% c("not significant", "not_significant", "ns", "n.s.", "n.s") ~ "Not significant",
+    TRUE ~ NA_character_
+  )
+}
+
+read_dge <- function(path, comparison_name, id_col = "FlyBaseID") {
+  df <- read_tsv(path, show_col_types = FALSE)
+  stopifnot(id_col %in% names(df))
+  stopifnot("regulation" %in% names(df))
+
+  df %>%
+    transmute(
+      gene_id    = .data[[id_col]],
+      regulation = clean_reg(regulation),
+      comparison = comparison_name
+    ) %>%
+    filter(!is.na(gene_id), !is.na(regulation)) %>%   # <- drop unknown regulation
+    distinct(gene_id, .keep_all = TRUE)
+}
+
+# ---- Read data ----
+A <- read_dge(fA, "hetA32 vs WTA32", id_col = "FlyBaseID")
+C <- read_dge(fC, "hetC32 vs WTC32", id_col = "FlyBaseID")
+
+# ---- UNION join + explicit Absent ----
+joined_union <- full_join(
+  A %>% select(gene_id, reg_A = regulation),
+  C %>% select(gene_id, reg_C = regulation),
+  by = "gene_id"
+) %>%
+  mutate(
+    reg_A = if_else(is.na(reg_A), "Absent", reg_A),
+    reg_C = if_else(is.na(reg_C), "Absent", reg_C)
+  )
+
+# ---- Summarize overlap counts + fractions ----
+strata_levels <- c("Upregulated", "Downregulated", "Not significant", "Absent")
+
+joined_filt <- joined_union %>%
+  filter(!(reg_A == "Not significant" & reg_C == "Not significant"))
+
+
+
+flows <- joined_filt %>%
+  count(reg_A, reg_C, name = "n") %>%
+  mutate(
+    frac = n / sum(n),
+    reg_A = factor(reg_A, levels = strata_levels),
+    reg_C = factor(reg_C, levels = strata_levels)
+  )
+
+# Stratum sizes (for nice labels that don't jumble)
+stratum_A <- flows %>%
+  group_by(reg_A) %>%
+  summarise(frac = sum(frac), .groups = "drop") %>%
+  mutate(axis = "hetA32 vs WTA32", stratum = reg_A)
+
+stratum_C <- flows %>%
+  group_by(reg_C) %>%
+  summarise(frac = sum(frac), .groups = "drop") %>%
+  mutate(axis = "hetC32 vs WTC32", stratum = reg_C)
+
+stratum_labs <- bind_rows(stratum_A, stratum_C) %>%
+  mutate(label = paste0(as.character(stratum), "\n", percent(frac, accuracy = 0.1)))# %>%
+  #filter(frac >= 0.04)  # <- only label strata >=4% (adjust if needed)
+
+# ---- Plot: alluvial (fractions) ----
+p <- ggplot(
+  flows,
+  aes(axis1 = reg_A, axis2 = reg_C, y = frac)
+) +
+  geom_alluvium(aes(fill = reg_A), width = 0.22, alpha = 0.80) +
+  geom_stratum(width = 0.22, color = "grey30", fill = "white") +
+
+  # Remove jumbled flow labels (this was the main culprit)
+  # geom_text(stat = "alluvium", ...)  # <- deleted
+
+  # Add clean stratum labels (only for big strata)
+  geom_text(
+    data = stratum_labs,
+    inherit.aes = FALSE,
+    aes(x = axis, stratum = stratum, y = frac, label = label),
+    stat = "stratum",
+    size = 3.6,
+    lineheight = 0.95
+  ) +
+
+  scale_y_continuous(labels = percent_format(accuracy = 1)) +
+  scale_x_discrete(
+    limits = c("hetA32 vs WTA32", "hetC32 vs WTC32"),
+    expand = c(0.05, 0.05)
+  ) +
+  guides(fill = "none") +
+  labs(
+    x = NULL,
+    y = "Gene fraction (union set)",
+    title = "Overlap of gene regulation calls across two comparisons",
+    subtitle = "Includes explicit Absent stratum for genes missing from one comparison"
+  ) +
+  theme_bw(base_size = 12) +
+  theme(
+    plot.title = element_text(face = "bold"),
+    axis.text.x = element_text(size = 10)
+  )
+
+print(p)
+
+# Save (optional)
+ggsave(file.path(output_dir, "Alluvial_overlap_fraction_union.png"), p, width = 8.5, height = 5.2, dpi = 300)
+```
+
+## Original analysis block 2
+
+```{r alluvial-2}
+# ----------------------------
+# FREQUENCY (COUNTS) VERSION
+# ----------------------------
+
+flows_counts <- joined_filt %>%
+  count(reg_A, reg_C, name = "n") %>%
+  mutate(
+    reg_A = factor(reg_A, levels = strata_levels),
+    reg_C = factor(reg_C, levels = strata_levels)
+  )
+
+# Stratum sizes for counts plot labels
+stratum_A_n <- flows_counts %>%
+  group_by(reg_A) %>%
+  summarise(n = sum(n), .groups = "drop") %>%
+  mutate(axis = "hetA32 vs WTA32", stratum = reg_A)
+
+stratum_C_n <- flows_counts %>%
+  group_by(reg_C) %>%
+  summarise(n = sum(n), .groups = "drop") %>%
+  mutate(axis = "hetC32 vs WTC32", stratum = reg_C)
+
+stratum_labs_n <- bind_rows(stratum_A_n, stratum_C_n) %>%
+  mutate(label = paste0(as.character(stratum), "\n", scales::comma(n)))
+# optionally filter small:
+# %>% filter(n >= 0.04 * sum(flows_counts$n))
+
+p_counts <- ggplot(
+  flows_counts,
+  aes(axis1 = reg_A, axis2 = reg_C, y = n)
+) +
+  geom_alluvium(aes(fill = reg_A), width = 0.22, alpha = 0.80) +
+  geom_stratum(width = 0.22, color = "grey30", fill = "white") +
+  geom_text(
+    data = stratum_labs_n,
+    inherit.aes = FALSE,
+    aes(x = axis, stratum = stratum, y = n, label = label),
+    stat = "stratum",
+    size = 3.6,
+    lineheight = 0.95
+  ) +
+  scale_x_discrete(
+    limits = c("hetA32 vs WTA32", "hetC32 vs WTC32"),
+    expand = c(0.05, 0.05)
+  ) +
+  guides(fill = "none") +
+  labs(
+    x = NULL,
+    y = "Gene count (filtered union set)",
+    title = "Overlap of gene regulation calls across two comparisons (counts)",
+    subtitle = "Union + Absent; excluding genes that are Not significant in both"
+  ) +
+  theme_bw(base_size = 12) +
+  theme(
+    plot.title = element_text(face = "bold"),
+    axis.text.x = element_text(size = 10)
+  )
+
+print(p_counts)
+ggsave(file.path(output_dir, "Alluvial_overlap_counts_union.png"), p_counts, width = 8.5, height = 5.2, dpi = 300)
+```
+
+## Original analysis block 3
+
+```{r alluvial-3}
+# joined_filt should have: gene_id, reg_A, reg_C
+# (If reg_A/reg_C are factors, that's fine; we'll coerce to character for output.)
+
+flows_with_ids <- joined_filt %>%
+  mutate(
+    reg_A = as.character(reg_A),
+    reg_C = as.character(reg_C)
+  ) %>%
+  group_by(reg_A, reg_C) %>%
+  summarise(
+    n = n(),
+    frac = n / nrow(joined_filt),
+    FlyBaseIDs = paste(gene_id, collapse = ","),
+    .groups = "drop"
+  ) %>%
+  arrange(reg_A, reg_C)
+
+# Write the flow table with IDs
+write.table(
+  flows_with_ids,
+  file = file.path(output_dir, "Alluvial_flows_union_filtered_NSNS_withFlyBaseIDs.tsv"),
+  sep = "\t", row.names = FALSE, quote = FALSE
+)
+
+# Optional: also write one file per transition (easier to use downstream)
+dir.create(file.path(output_dir, "Alluvial_Flow_GeneLists"), showWarnings = FALSE)
+
+joined_filt %>%
+  mutate(reg_A = as.character(reg_A), reg_C = as.character(reg_C)) %>%
+  group_by(reg_A, reg_C) %>%
+  group_walk(~{
+    fn <- paste0(file.path(output_dir, "Alluvial_Flow_GeneLists"), "/",
+                 gsub("[^A-Za-z0-9]+","_", .y$reg_A), "_TO_",
+                 gsub("[^A-Za-z0-9]+","_", .y$reg_C),
+                 ".txt")
+    writeLines(.x$gene_id, con = fn)
+  })
+```
+
+## Original analysis block 4
+
+```{r alluvial-4}
+# ============================================================
+# COUNTS Alluvial plot (UNION + Absent), excluding NS->NS
+# FLIPPED AXES: LEFT = hetC32 vs WTC32 (fC), RIGHT = hetA32 vs WTA32 (fA)
+# Also writes TSV with FlyBaseIDs per transition + optional gene list files
+# ============================================================
+
+suppressPackageStartupMessages({
+  library(dplyr)
+  library(readr)
+  library(stringr)
+  library(ggplot2)
+  library(ggalluvial)
+  library(scales)
+})
+
+# ---- Guard against masked dplyr verbs ----
+select    <- dplyr::select
+filter    <- dplyr::filter
+mutate    <- dplyr::mutate
+summarise <- dplyr::summarise
+count     <- dplyr::count
+
+# ---- Input files ----
+fA <- file.path(dge_dir, "HetA32vsWTA32_All_nc.txt")
+fC <- file.path(dge_dir, "HetC32vsWTC32_All_nc.txt")
+
+# ---- Helpers ----
+clean_reg <- function(x) {
+  x <- str_trim(as.character(x))
+  x <- str_to_lower(x)
+
+  dplyr::case_when(
+    x %in% c("upregulated", "up", "u") ~ "Upregulated",
+    x %in% c("downregulated", "down", "dn", "d") ~ "Downregulated",
+    x %in% c("not significant", "not_significant", "ns", "n.s.", "n.s") ~ "Not significant",
+    TRUE ~ NA_character_
+  )
+}
+
+read_dge <- function(path, comparison_name, id_col = "FlyBaseID") {
+  df <- read_tsv(path, show_col_types = FALSE)
+  stopifnot(id_col %in% names(df))
+  stopifnot("regulation" %in% names(df))
+
+  df %>%
+    transmute(
+      gene_id    = .data[[id_col]],
+      regulation = clean_reg(regulation),
+      comparison = comparison_name
+    ) %>%
+    filter(!is.na(gene_id), !is.na(regulation)) %>%
+    distinct(gene_id, .keep_all = TRUE)
+}
+
+# ---- Read data ----
+A <- read_dge(fA, "hetA32 vs WTA32", id_col = "FlyBaseID")
+C <- read_dge(fC, "hetC32 vs WTC32", id_col = "FlyBaseID")
+
+# ---- UNION join + Absent ----
+joined_union <- full_join(
+  A %>% select(gene_id, reg_A = regulation),
+  C %>% select(gene_id, reg_C = regulation),
+  by = "gene_id"
+) %>%
+  mutate(
+    reg_A = if_else(is.na(reg_A), "Absent", reg_A),
+    reg_C = if_else(is.na(reg_C), "Absent", reg_C)
+  )
+
+# ---- Filter out NS->NS ----
+joined_filt <- joined_union %>%
+  filter(!(reg_A == "Not significant" & reg_C == "Not significant"))
+
+# ---- FLIP AXES: LEFT = fC, RIGHT = fA ----
+# So axis1 will use reg_C, axis2 will use reg_A
+strata_levels <- c("Upregulated", "Downregulated", "Not significant", "Absent")
+
+flows_counts <- joined_filt %>%
+  mutate(
+    reg_left  = factor(reg_C, levels = strata_levels),  # left axis = fC
+    reg_right = factor(reg_A, levels = strata_levels)   # right axis = fA
+  ) %>%
+  count(reg_left, reg_right, name = "n")
+
+# ---- Stratum labels (counts) ----
+stratum_left_n <- flows_counts %>%
+  group_by(reg_left) %>%
+  summarise(n = sum(n), .groups = "drop") %>%
+  mutate(axis = "hetC32 vs WTC32", stratum = reg_left)
+
+stratum_right_n <- flows_counts %>%
+  group_by(reg_right) %>%
+  summarise(n = sum(n), .groups = "drop") %>%
+  mutate(axis = "hetA32 vs WTA32", stratum = reg_right)
+
+stratum_labs_n <- bind_rows(stratum_left_n, stratum_right_n) %>%
+  mutate(label = paste0(as.character(stratum), "\n", scales::comma(n)))
+# If labels clutter, uncomment:
+# %>% filter(n >= 0.04 * sum(flows_counts$n))
+
+# ---- Plot (COUNTS) ----
+p_counts <- ggplot(
+  flows_counts,
+  aes(axis1 = reg_left, axis2 = reg_right, y = n)
+) +
+  geom_alluvium(aes(fill = reg_left), width = 0.22, alpha = 0.80) +
+  geom_stratum(width = 0.22, color = "grey30", fill = "white") +
+  geom_text(
+    data = stratum_labs_n,
+    inherit.aes = FALSE,
+    aes(x = axis, stratum = stratum, y = n, label = label),
+    stat = "stratum",
+    size = 3.6,
+    lineheight = 0.95
+  ) +
+  scale_x_discrete(
+    limits = c("hetC32 vs WTC32", "hetA32 vs WTA32"),
+    expand = c(0.05, 0.05)
+  ) +
+  guides(fill = "none") +
+  labs(
+    x = NULL,
+    y = "Gene count (filtered union set)",
+    title = "Overlap of gene regulation calls across two comparisons (counts)",
+    subtitle = "Union + Absent; excluding genes that are Not significant in both"
+  ) +
+  theme_bw(base_size = 12) +
+  theme(
+    plot.title = element_text(face = "bold"),
+    axis.text.x = element_text(size = 10)
+  )
+
+print(p_counts)
+ggsave(file.path(output_dir, "Alluvial_overlap_counts_union_FLIPPED.png"), p_counts, width = 8.5, height = 5.2, dpi = 300)
+
+# ============================================================
+# TSV OUTPUT with FlyBase IDs per transition (FLIPPED)
+# ============================================================
+
+flows_with_ids <- joined_filt %>%
+  transmute(
+    gene_id   = gene_id,
+    reg_left  = as.character(reg_C),  # left axis = fC
+    reg_right = as.character(reg_A)   # right axis = fA
+  ) %>%
+  group_by(reg_left, reg_right) %>%
+  summarise(
+    n = n(),
+    frac = n / nrow(joined_filt),
+    FlyBaseIDs = paste(gene_id, collapse = ","),
+    .groups = "drop"
+  ) %>%
+  arrange(factor(reg_left, levels = strata_levels),
+          factor(reg_right, levels = strata_levels))
+
+write.table(
+  flows_with_ids,
+  file = file.path(output_dir, "Alluvial_flows_counts_union_FLIPPED_withFlyBaseIDs.tsv"),
+  sep = "\t", row.names = FALSE, quote = FALSE
+)
+
+# Optional: one file per transition
+dir.create(file.path(output_dir, "Alluvial_Flow_GeneLists_FLIPPED"), showWarnings = FALSE)
+
+joined_filt %>%
+  transmute(
+    gene_id   = gene_id,
+    reg_left  = as.character(reg_C),
+    reg_right = as.character(reg_A)
+  ) %>%
+  group_by(reg_left, reg_right) %>%
+  group_walk(~{
+    fn <- paste0(file.path(output_dir, "Alluvial_Flow_GeneLists_FLIPPED"), "/",
+                 gsub("[^A-Za-z0-9]+","_", .y$reg_left), "_TO_",
+                 gsub("[^A-Za-z0-9]+","_", .y$reg_right),
+                 ".txt")
+    writeLines(.x$gene_id, con = fn)
+  })
+```
+
+## Original analysis block 5
+
+```{r alluvial-5}
+# ============================================================
+# COUNTS Alluvial plot (UNION + Absent), excluding NS->NS
+# LEFT  = WTA32 vs WT18   (fL)
+# RIGHT = HetA32 vs WTA32 (fR)
+# Also writes TSV with FlyBaseIDs per transition + optional gene list files
+# ============================================================
+
+suppressPackageStartupMessages({
+  library(dplyr)
+  library(readr)
+  library(stringr)
+  library(ggplot2)
+  library(ggalluvial)
+  library(scales)
+})
+
+# ---- Guard against masked dplyr verbs ----
+select    <- dplyr::select
+filter    <- dplyr::filter
+mutate    <- dplyr::mutate
+summarise <- dplyr::summarise
+count     <- dplyr::count
+
+# ---- Input files (same directory) ----
+base_dir <- dge_dir
+fL <- file.path(base_dir, "WTA32vsWT18_All_nc.txt")      # LEFT
+fR <- file.path(base_dir, "HetA32vsWTA32_All_nc.txt")    # RIGHT
+
+label_left  <- "WTA32 vs WT18"
+label_right <- "HetA32 vs WTA32"
+
+# ---- Helpers ----
+clean_reg <- function(x) {
+  x <- str_trim(as.character(x))
+  x <- str_to_lower(x)
+
+  dplyr::case_when(
+    x %in% c("upregulated", "up", "u") ~ "Upregulated",
+    x %in% c("downregulated", "down", "dn", "d") ~ "Downregulated",
+    x %in% c("not significant", "not_significant", "ns", "n.s.", "n.s") ~ "Not significant",
+    TRUE ~ NA_character_
+  )
+}
+
+read_dge <- function(path, comparison_name, id_col = "FlyBaseID") {
+  df <- read_tsv(path, show_col_types = FALSE)
+  stopifnot(id_col %in% names(df))
+  stopifnot("regulation" %in% names(df))
+
+  df %>%
+    transmute(
+      gene_id    = .data[[id_col]],
+      regulation = clean_reg(regulation),
+      comparison = comparison_name
+    ) %>%
+    filter(!is.na(gene_id), !is.na(regulation)) %>%
+    distinct(gene_id, .keep_all = TRUE)
+}
+
+# ---- Read data ----
+L <- read_dge(fL, label_left,  id_col = "FlyBaseID")
+R <- read_dge(fR, label_right, id_col = "FlyBaseID")
+
+# ---- UNION join + Absent ----
+joined_union <- full_join(
+  L %>% select(gene_id, reg_L = regulation),
+  R %>% select(gene_id, reg_R = regulation),
+  by = "gene_id"
+) %>%
+  mutate(
+    reg_L = if_else(is.na(reg_L), "Absent", reg_L),
+    reg_R = if_else(is.na(reg_R), "Absent", reg_R)
+  )
+
+# ---- Filter out NS->NS ----
+joined_filt <- joined_union %>%
+  filter(!(reg_L == "Not significant" & reg_R == "Not significant"))
+
+# ---- Summarize counts for alluvial ----
+strata_levels <- c("Upregulated", "Downregulated", "Not significant", "Absent")
+
+flows_counts <- joined_filt %>%
+  mutate(
+    reg_left  = factor(reg_L, levels = strata_levels),
+    reg_right = factor(reg_R, levels = strata_levels)
+  ) %>%
+  count(reg_left, reg_right, name = "n")
+
+# ---- Stratum labels (counts) ----
+stratum_left_n <- flows_counts %>%
+  group_by(reg_left) %>%
+  summarise(n = sum(n), .groups = "drop") %>%
+  mutate(axis = label_left, stratum = reg_left)
+
+stratum_right_n <- flows_counts %>%
+  group_by(reg_right) %>%
+  summarise(n = sum(n), .groups = "drop") %>%
+  mutate(axis = label_right, stratum = reg_right)
+
+stratum_labs_n <- bind_rows(stratum_left_n, stratum_right_n) %>%
+  mutate(label = paste0(as.character(stratum), "\n", scales::comma(n)))
+# If labels clutter, uncomment:
+# %>% filter(n >= 0.04 * sum(flows_counts$n))
+
+# ---- Plot (COUNTS) ----
+p_counts <- ggplot(
+  flows_counts,
+  aes(axis1 = reg_left, axis2 = reg_right, y = n)
+) +
+  geom_alluvium(aes(fill = reg_left), width = 0.22, alpha = 0.80) +
+  geom_stratum(width = 0.22, color = "grey30", fill = "white") +
+  geom_text(
+    data = stratum_labs_n,
+    inherit.aes = FALSE,
+    aes(x = axis, stratum = stratum, y = n, label = label),
+    stat = "stratum",
+    size = 3.6,
+    lineheight = 0.95
+  ) +
+  scale_x_discrete(
+    limits = c(label_left, label_right),
+    expand = c(0.05, 0.05)
+  ) +
+  guides(fill = "none") +
+  labs(
+    x = NULL,
+    y = "Gene count (filtered union set)",
+    title = "Overlap of gene regulation calls across two comparisons (counts)",
+    subtitle = "Union + Absent; excluding genes that are Not significant in both"
+  ) +
+  theme_bw(base_size = 12) +
+  theme(
+    plot.title = element_text(face = "bold"),
+    axis.text.x = element_text(size = 10)
+  )
+
+print(p_counts)
+ggsave(file.path(output_dir, "Alluvial_counts_WTA32vsWT18_LEFT_HetA32vsWTA32_RIGHT.png"),
+       p_counts, width = 8.5, height = 5.2, dpi = 300)
+
+# ============================================================
+# TSV OUTPUT with FlyBase IDs per transition (LEFT->RIGHT)
+# ============================================================
+
+flows_with_ids <- joined_filt %>%
+  transmute(
+    gene_id   = gene_id,
+    reg_left  = as.character(reg_L),
+    reg_right = as.character(reg_R)
+  ) %>%
+  group_by(reg_left, reg_right) %>%
+  summarise(
+    n = n(),
+    frac = n / nrow(joined_filt),
+    FlyBaseIDs = paste(gene_id, collapse = ","),
+    .groups = "drop"
+  ) %>%
+  arrange(factor(reg_left, levels = strata_levels),
+          factor(reg_right, levels = strata_levels))
+
+write.table(
+  flows_with_ids,
+  file = file.path(output_dir, "Alluvial_flows_WTA32vsWT18_LEFT_HetA32vsWTA32_RIGHT_withFlyBaseIDs.tsv"),
+  sep = "\t", row.names = FALSE, quote = FALSE
+)
+
+# Optional: one file per transition
+dir.create(file.path(output_dir, "Alluvial_Flow_GeneLists_WTA32vsWT18_to_HetA32vsWTA32"), showWarnings = FALSE)
+
+joined_filt %>%
+  transmute(
+    gene_id   = gene_id,
+    reg_left  = as.character(reg_L),
+    reg_right = as.character(reg_R)
+  ) %>%
+  group_by(reg_left, reg_right) %>%
+  group_walk(~{
+    fn <- paste0(file.path(output_dir, "Alluvial_Flow_GeneLists_WTA32vsWT18_to_HetA32vsWTA32"), "/",
+                 gsub("[^A-Za-z0-9]+","_", .y$reg_left), "_TO_",
+                 gsub("[^A-Za-z0-9]+","_", .y$reg_right),
+                 ".txt")
+    writeLines(.x$gene_id, con = fn)
+  })
+```
+
+## Original analysis block 6
+
+```{r alluvial-6}
+# ============================================================
+# COUNTS Alluvial plot (UNION + Absent), excluding NS->NS
+# LEFT  = WTC32 vs WT18   (fL)
+# RIGHT = HetC32 vs WTC32 (fR)
+# Outputs: PNG + TSV with FlyBaseIDs per transition + gene list files
+# ============================================================
+
+suppressPackageStartupMessages({
+  library(dplyr)
+  library(readr)
+  library(stringr)
+  library(ggplot2)
+  library(ggalluvial)
+  library(scales)
+})
+
+# ---- Guard against masked dplyr verbs ----
+select    <- dplyr::select
+filter    <- dplyr::filter
+mutate    <- dplyr::mutate
+summarise <- dplyr::summarise
+count     <- dplyr::count
+
+# ---- Input files (same directory) ----
+base_dir <- dge_dir
+fL <- file.path(base_dir, "WTC32vsWT18_All_nc.txt")       # LEFT
+fR <- file.path(base_dir, "HetC32vsWTC32_All_nc.txt")     # RIGHT
+
+label_left  <- "WTC32 vs WT18"
+label_right <- "HetC32 vs WTC32"
+
+# ---- Helpers ----
+clean_reg <- function(x) {
+  x <- str_trim(as.character(x))
+  x <- str_to_lower(x)
+
+  dplyr::case_when(
+    x %in% c("upregulated", "up", "u") ~ "Upregulated",
+    x %in% c("downregulated", "down", "dn", "d") ~ "Downregulated",
+    x %in% c("not significant", "not_significant", "ns", "n.s.", "n.s") ~ "Not significant",
+    TRUE ~ NA_character_
+  )
+}
+
+read_dge <- function(path, comparison_name, id_col = "FlyBaseID") {
+  df <- read_tsv(path, show_col_types = FALSE)
+  stopifnot(id_col %in% names(df))
+  stopifnot("regulation" %in% names(df))
+
+  df %>%
+    transmute(
+      gene_id    = .data[[id_col]],
+      regulation = clean_reg(regulation),
+      comparison = comparison_name
+    ) %>%
+    filter(!is.na(gene_id), !is.na(regulation)) %>%
+    distinct(gene_id, .keep_all = TRUE)
+}
+
+# ---- Read data ----
+L <- read_dge(fL, label_left,  id_col = "FlyBaseID")
+R <- read_dge(fR, label_right, id_col = "FlyBaseID")
+
+# ---- UNION join + Absent ----
+joined_union <- full_join(
+  L %>% select(gene_id, reg_L = regulation),
+  R %>% select(gene_id, reg_R = regulation),
+  by = "gene_id"
+) %>%
+  mutate(
+    reg_L = if_else(is.na(reg_L), "Absent", reg_L),
+    reg_R = if_else(is.na(reg_R), "Absent", reg_R)
+  )
+
+# ---- Filter out NS->NS ----
+joined_filt <- joined_union %>%
+  filter(!(reg_L == "Not significant" & reg_R == "Not significant"))
+
+# ---- Summarize counts for alluvial ----
+strata_levels <- c("Upregulated", "Downregulated", "Not significant", "Absent")
+
+flows_counts <- joined_filt %>%
+  mutate(
+    reg_left  = factor(reg_L, levels = strata_levels),
+    reg_right = factor(reg_R, levels = strata_levels)
+  ) %>%
+  count(reg_left, reg_right, name = "n")
+
+# ---- Stratum labels (counts) ----
+stratum_left_n <- flows_counts %>%
+  group_by(reg_left) %>%
+  summarise(n = sum(n), .groups = "drop") %>%
+  mutate(axis = label_left, stratum = reg_left)
+
+stratum_right_n <- flows_counts %>%
+  group_by(reg_right) %>%
+  summarise(n = sum(n), .groups = "drop") %>%
+  mutate(axis = label_right, stratum = reg_right)
+
+stratum_labs_n <- bind_rows(stratum_left_n, stratum_right_n) %>%
+  mutate(label = paste0(as.character(stratum), "\n", scales::comma(n)))
+# If labels clutter, uncomment:
+# %>% filter(n >= 0.04 * sum(flows_counts$n))
+
+# ---- Plot (COUNTS) ----
+p_counts <- ggplot(
+  flows_counts,
+  aes(axis1 = reg_left, axis2 = reg_right, y = n)
+) +
+  geom_alluvium(aes(fill = reg_left), width = 0.22, alpha = 0.80) +
+  geom_stratum(width = 0.22, color = "grey30", fill = "white") +
+  geom_text(
+    data = stratum_labs_n,
+    inherit.aes = FALSE,
+    aes(x = axis, stratum = stratum, y = n, label = label),
+    stat = "stratum",
+    size = 3.6,
+    lineheight = 0.95
+  ) +
+  scale_x_discrete(
+    limits = c(label_left, label_right),
+    expand = c(0.05, 0.05)
+  ) +
+  guides(fill = "none") +
+  labs(
+    x = NULL,
+    y = "Gene count (filtered union set)",
+    title = "Overlap of gene regulation calls across two comparisons (counts)",
+    subtitle = "Union + Absent; excluding genes that are Not significant in both"
+  ) +
+  theme_bw(base_size = 12) +
+  theme(
+    plot.title = element_text(face = "bold"),
+    axis.text.x = element_text(size = 10)
+  )
+
+print(p_counts)
+
+out_png <- file.path(output_dir, "Alluvial_counts_WTC32vsWT18_LEFT_HetC32vsWTC32_RIGHT.png")
+ggsave(out_png, p_counts, width = 8.5, height = 5.2, dpi = 300)
+
+# ============================================================
+# TSV OUTPUT with FlyBase IDs per transition (LEFT->RIGHT)
+# ============================================================
+
+flows_with_ids <- joined_filt %>%
+  transmute(
+    gene_id   = gene_id,
+    reg_left  = as.character(reg_L),
+    reg_right = as.character(reg_R)
+  ) %>%
+  group_by(reg_left, reg_right) %>%
+  summarise(
+    n = n(),
+    frac = n / nrow(joined_filt),
+    FlyBaseIDs = paste(gene_id, collapse = ","),
+    .groups = "drop"
+  ) %>%
+  arrange(factor(reg_left, levels = strata_levels),
+          factor(reg_right, levels = strata_levels))
+
+out_tsv <- file.path(output_dir, "Alluvial_flows_WTC32vsWT18_LEFT_HetC32vsWTC32_RIGHT_withFlyBaseIDs.tsv")
+write.table(
+  flows_with_ids,
+  file = out_tsv,
+  sep = "\t", row.names = FALSE, quote = FALSE
+)
+
+# Optional: one file per transition
+out_dir <- file.path(output_dir, "Alluvial_Flow_GeneLists_WTC32vsWT18_to_HetC32vsWTC32")
+dir.create(out_dir, showWarnings = FALSE)
+
+joined_filt %>%
+  transmute(
+    gene_id   = gene_id,
+    reg_left  = as.character(reg_L),
+    reg_right = as.character(reg_R)
+  ) %>%
+  group_by(reg_left, reg_right) %>%
+  group_walk(~{
+    fn <- paste0(out_dir, "/",
+                 gsub("[^A-Za-z0-9]+","_", .y$reg_left), "_TO_",
+                 gsub("[^A-Za-z0-9]+","_", .y$reg_right),
+                 ".txt")
+    writeLines(.x$gene_id, con = fn)
+  })
+
+message("Saved: ", out_png)
+message("Saved: ", out_tsv)
+message("Saved gene lists to: ", out_dir)
+```
+
+## Original analysis block 7
+
+```{r alluvial-7}
+# ============================================================
+# COUNTS Alluvial plot (UNION + Absent), excluding NS->NS
+# LEFT  = WTA32 vs WT18
+# RIGHT = Het18 vs WT18
+# Outputs: PNG + TSV with FlyBaseIDs per transition + gene list files
+# ============================================================
+
+suppressPackageStartupMessages({
+  library(dplyr)
+  library(readr)
+  library(stringr)
+  library(ggplot2)
+  library(ggalluvial)
+  library(scales)
+})
+
+# ---- Guard against masked dplyr verbs ----
+select    <- dplyr::select
+filter    <- dplyr::filter
+mutate    <- dplyr::mutate
+summarise <- dplyr::summarise
+count     <- dplyr::count
+
+# ---- Input files ----
+base_dir <- dge_dir
+fL <- file.path(base_dir, "WTA32vsWT18_All_nc.txt")   # LEFT
+fR <- file.path(base_dir, "Het18vsWT18_All_nc.txt")   # RIGHT
+
+label_left  <- "WTA32 vs WT18"
+label_right <- "Het18 vs WT18"
+
+# ---- Helpers ----
+clean_reg <- function(x) {
+  x <- str_trim(as.character(x))
+  x <- str_to_lower(x)
+
+  dplyr::case_when(
+    x %in% c("upregulated", "up", "u") ~ "Upregulated",
+    x %in% c("downregulated", "down", "dn", "d") ~ "Downregulated",
+    x %in% c("not significant", "not_significant", "ns", "n.s.", "n.s") ~ "Not significant",
+    TRUE ~ NA_character_
+  )
+}
+
+read_dge <- function(path, comparison_name, id_col = "FlyBaseID") {
+  df <- read_tsv(path, show_col_types = FALSE)
+  stopifnot(id_col %in% names(df))
+  stopifnot("regulation" %in% names(df))
+
+  df %>%
+    transmute(
+      gene_id    = .data[[id_col]],
+      regulation = clean_reg(regulation),
+      comparison = comparison_name
+    ) %>%
+    filter(!is.na(gene_id), !is.na(regulation)) %>%
+    distinct(gene_id, .keep_all = TRUE)
+}
+
+# ---- Read data ----
+L <- read_dge(fL, label_left,  id_col = "FlyBaseID")
+R <- read_dge(fR, label_right, id_col = "FlyBaseID")
+
+# ---- UNION join + Absent ----
+joined_union <- full_join(
+  L %>% select(gene_id, reg_L = regulation),
+  R %>% select(gene_id, reg_R = regulation),
+  by = "gene_id"
+) %>%
+  mutate(
+    reg_L = if_else(is.na(reg_L), "Absent", reg_L),
+    reg_R = if_else(is.na(reg_R), "Absent", reg_R)
+  )
+
+# ---- Filter out NS->NS ----
+joined_filt <- joined_union %>%
+  filter(!(reg_L == "Not significant" & reg_R == "Not significant"))
+
+# ---- Summarize counts for alluvial ----
+strata_levels <- c("Upregulated", "Downregulated", "Not significant", "Absent")
+
+flows_counts <- joined_filt %>%
+  mutate(
+    reg_left  = factor(reg_L, levels = strata_levels),
+    reg_right = factor(reg_R, levels = strata_levels)
+  ) %>%
+  count(reg_left, reg_right, name = "n")
+
+# ---- Stratum labels (counts) ----
+stratum_left_n <- flows_counts %>%
+  group_by(reg_left) %>%
+  summarise(n = sum(n), .groups = "drop") %>%
+  mutate(axis = label_left, stratum = reg_left)
+
+stratum_right_n <- flows_counts %>%
+  group_by(reg_right) %>%
+  summarise(n = sum(n), .groups = "drop") %>%
+  mutate(axis = label_right, stratum = reg_right)
+
+stratum_labs_n <- bind_rows(stratum_left_n, stratum_right_n) %>%
+  mutate(label = paste0(as.character(stratum), "\n", scales::comma(n)))
+# If labels clutter, uncomment:
+# %>% filter(n >= 0.04 * sum(flows_counts$n))
+
+# ---- Plot (COUNTS) ----
+p_counts <- ggplot(
+  flows_counts,
+  aes(axis1 = reg_left, axis2 = reg_right, y = n)
+) +
+  geom_alluvium(aes(fill = reg_left), width = 0.22, alpha = 0.80) +
+  geom_stratum(width = 0.22, color = "grey30", fill = "white") +
+  geom_text(
+    data = stratum_labs_n,
+    inherit.aes = FALSE,
+    aes(x = axis, stratum = stratum, y = n, label = label),
+    stat = "stratum",
+    size = 3.6,
+    lineheight = 0.95
+  ) +
+  scale_x_discrete(
+    limits = c(label_left, label_right),
+    expand = c(0.05, 0.05)
+  ) +
+  guides(fill = "none") +
+  labs(
+    x = NULL,
+    y = "Gene count (filtered union set)",
+    title = "Overlap of gene regulation calls across two comparisons (counts)",
+    subtitle = "Union + Absent; excluding genes that are Not significant in both"
+  ) +
+  theme_bw(base_size = 12) +
+  theme(
+    plot.title = element_text(face = "bold"),
+    axis.text.x = element_text(size = 10)
+  )
+
+print(p_counts)
+
+out_png <- file.path(output_dir, "Alluvial_counts_WTA32vsWT18_LEFT_Het18vsWT18_RIGHT.png")
+ggsave(out_png, p_counts, width = 8.5, height = 5.2, dpi = 300)
+
+# ============================================================
+# TSV OUTPUT with FlyBase IDs per transition (LEFT->RIGHT)
+# ============================================================
+
+flows_with_ids <- joined_filt %>%
+  transmute(
+    gene_id   = gene_id,
+    reg_left  = as.character(reg_L),
+    reg_right = as.character(reg_R)
+  ) %>%
+  group_by(reg_left, reg_right) %>%
+  summarise(
+    n = n(),
+    frac = n / nrow(joined_filt),
+    FlyBaseIDs = paste(gene_id, collapse = ","),
+    .groups = "drop"
+  ) %>%
+  arrange(factor(reg_left, levels = strata_levels),
+          factor(reg_right, levels = strata_levels))
+
+out_tsv <- file.path(output_dir, "Alluvial_flows_WTA32vsWT18_LEFT_Het18vsWT18_RIGHT_withFlyBaseIDs.tsv")
+write.table(
+  flows_with_ids,
+  file = out_tsv,
+  sep = "\t", row.names = FALSE, quote = FALSE
+)
+
+# Optional: one file per transition
+out_dir <- file.path(output_dir, "Alluvial_Flow_GeneLists_WTA32vsWT18_to_Het18vsWT18")
+dir.create(out_dir, showWarnings = FALSE)
+
+joined_filt %>%
+  transmute(
+    gene_id   = gene_id,
+    reg_left  = as.character(reg_L),
+    reg_right = as.character(reg_R)
+  ) %>%
+  group_by(reg_left, reg_right) %>%
+  group_walk(~{
+    fn <- paste0(out_dir, "/",
+                 gsub("[^A-Za-z0-9]+","_", .y$reg_left), "_TO_",
+                 gsub("[^A-Za-z0-9]+","_", .y$reg_right),
+                 ".txt")
+    writeLines(.x$gene_id, con = fn)
+  })
+
+message("Saved: ", out_png)
+message("Saved: ", out_tsv)
+message("Saved gene lists to: ", out_dir)
+```
+
+## Original analysis block 8
+
+```{r alluvial-8}
+# ============================================================
+# COUNTS Alluvial plot (UNION + Absent), excluding NS->NS
+# LEFT  = WTC32 vs WT18
+# RIGHT = Het18 vs WT18
+# Outputs: PNG + TSV with FlyBaseIDs per transition + gene list files
+# ============================================================
+
+suppressPackageStartupMessages({
+  library(dplyr)
+  library(readr)
+  library(stringr)
+  library(ggplot2)
+  library(ggalluvial)
+  library(scales)
+})
+
+# ---- Guard against masked dplyr verbs ----
+select    <- dplyr::select
+filter    <- dplyr::filter
+mutate    <- dplyr::mutate
+summarise <- dplyr::summarise
+count     <- dplyr::count
+
+# ---- Input files ----
+base_dir <- dge_dir
+fL <- file.path(base_dir, "WTC32vsWT18_All_nc.txt")   # LEFT
+fR <- file.path(base_dir, "Het18vsWT18_All_nc.txt")   # RIGHT
+
+label_left  <- "WTC32 vs WT18"
+label_right <- "Het18 vs WT18"
+
+# ---- Helpers ----
+clean_reg <- function(x) {
+  x <- str_trim(as.character(x))
+  x <- str_to_lower(x)
+
+  dplyr::case_when(
+    x %in% c("upregulated", "up", "u") ~ "Upregulated",
+    x %in% c("downregulated", "down", "dn", "d") ~ "Downregulated",
+    x %in% c("not significant", "not_significant", "ns", "n.s.", "n.s") ~ "Not significant",
+    TRUE ~ NA_character_
+  )
+}
+
+read_dge <- function(path, comparison_name, id_col = "FlyBaseID") {
+  df <- read_tsv(path, show_col_types = FALSE)
+  stopifnot(id_col %in% names(df))
+  stopifnot("regulation" %in% names(df))
+
+  df %>%
+    transmute(
+      gene_id    = .data[[id_col]],
+      regulation = clean_reg(regulation),
+      comparison = comparison_name
+    ) %>%
+    filter(!is.na(gene_id), !is.na(regulation)) %>%
+    distinct(gene_id, .keep_all = TRUE)
+}
+
+# ---- Read data ----
+L <- read_dge(fL, label_left,  id_col = "FlyBaseID")
+R <- read_dge(fR, label_right, id_col = "FlyBaseID")
+
+# ---- UNION join + Absent ----
+joined_union <- full_join(
+  L %>% select(gene_id, reg_L = regulation),
+  R %>% select(gene_id, reg_R = regulation),
+  by = "gene_id"
+) %>%
+  mutate(
+    reg_L = if_else(is.na(reg_L), "Absent", reg_L),
+    reg_R = if_else(is.na(reg_R), "Absent", reg_R)
+  )
+
+# ---- Filter out NS->NS ----
+joined_filt <- joined_union %>%
+  filter(!(reg_L == "Not significant" & reg_R == "Not significant"))
+
+# ---- Summarize counts for alluvial ----
+strata_levels <- c("Upregulated", "Downregulated", "Not significant", "Absent")
+
+flows_counts <- joined_filt %>%
+  mutate(
+    reg_left  = factor(reg_L, levels = strata_levels),
+    reg_right = factor(reg_R, levels = strata_levels)
+  ) %>%
+  count(reg_left, reg_right, name = "n")
+
+# ---- Stratum labels (counts) ----
+stratum_left_n <- flows_counts %>%
+  group_by(reg_left) %>%
+  summarise(n = sum(n), .groups = "drop") %>%
+  mutate(axis = label_left, stratum = reg_left)
+
+stratum_right_n <- flows_counts %>%
+  group_by(reg_right) %>%
+  summarise(n = sum(n), .groups = "drop") %>%
+  mutate(axis = label_right, stratum = reg_right)
+
+stratum_labs_n <- bind_rows(stratum_left_n, stratum_right_n) %>%
+  mutate(label = paste0(as.character(stratum), "\n", scales::comma(n)))
+# If labels clutter, uncomment:
+# %>% filter(n >= 0.04 * sum(flows_counts$n))
+
+# ---- Plot (COUNTS) ----
+p_counts <- ggplot(
+  flows_counts,
+  aes(axis1 = reg_left, axis2 = reg_right, y = n)
+) +
+  geom_alluvium(aes(fill = reg_left), width = 0.22, alpha = 0.80) +
+  geom_stratum(width = 0.22, color = "grey30", fill = "white") +
+  geom_text(
+    data = stratum_labs_n,
+    inherit.aes = FALSE,
+    aes(x = axis, stratum = stratum, y = n, label = label),
+    stat = "stratum",
+    size = 3.6,
+    lineheight = 0.95
+  ) +
+  scale_x_discrete(
+    limits = c(label_left, label_right),
+    expand = c(0.05, 0.05)
+  ) +
+  guides(fill = "none") +
+  labs(
+    x = NULL,
+    y = "Gene count (filtered union set)",
+    title = "Overlap of gene regulation calls across two comparisons (counts)",
+    subtitle = "Union + Absent; excluding genes that are Not significant in both"
+  ) +
+  theme_bw(base_size = 12) +
+  theme(
+    plot.title = element_text(face = "bold"),
+    axis.text.x = element_text(size = 10)
+  )
+
+print(p_counts)
+
+out_png <- file.path(output_dir, "Alluvial_counts_WTC32vsWT18_LEFT_Het18vsWT18_RIGHT.png")
+ggsave(out_png, p_counts, width = 8.5, height = 5.2, dpi = 300)
+
+# ============================================================
+# TSV OUTPUT with FlyBase IDs per transition (LEFT->RIGHT)
+# ============================================================
+
+flows_with_ids <- joined_filt %>%
+  transmute(
+    gene_id   = gene_id,
+    reg_left  = as.character(reg_L),
+    reg_right = as.character(reg_R)
+  ) %>%
+  group_by(reg_left, reg_right) %>%
+  summarise(
+    n = n(),
+    frac = n / nrow(joined_filt),
+    FlyBaseIDs = paste(gene_id, collapse = ","),
+    .groups = "drop"
+  ) %>%
+  arrange(factor(reg_left, levels = strata_levels),
+          factor(reg_right, levels = strata_levels))
+
+out_tsv <- file.path(output_dir, "Alluvial_flows_WTC32vsWT18_LEFT_Het18vsWT18_RIGHT_withFlyBaseIDs.tsv")
+write.table(
+  flows_with_ids,
+  file = out_tsv,
+  sep = "\t", row.names = FALSE, quote = FALSE
+)
+
+# Optional: one file per transition
+out_dir <- file.path(output_dir, "Alluvial_Flow_GeneLists_WTC32vsWT18_to_Het18vsWT18")
+dir.create(out_dir, showWarnings = FALSE)
+
+joined_filt %>%
+  transmute(
+    gene_id   = gene_id,
+    reg_left  = as.character(reg_L),
+    reg_right = as.character(reg_R)
+  ) %>%
+  group_by(reg_left, reg_right) %>%
+  group_walk(~{
+    fn <- paste0(out_dir, "/",
+                 gsub("[^A-Za-z0-9]+","_", .y$reg_left), "_TO_",
+                 gsub("[^A-Za-z0-9]+","_", .y$reg_right),
+                 ".txt")
+    writeLines(.x$gene_id, con = fn)
+  })
+
+message("Saved: ", out_png)
+message("Saved: ", out_tsv)
+message("Saved gene lists to: ", out_dir)
+```
+
+## Original analysis block 9
+
+```{r alluvial-9}
+# ============================================================
+# COUNTS Alluvial plot (UNION + Absent), excluding NS->NS
+# LEFT  = WTA32 vs WT18   (fL)
+# RIGHT = HetA32 vs WTA32 (fR)
+# Also writes TSV with FlyBaseIDs per transition + optional gene list files
+# ============================================================
+
+suppressPackageStartupMessages({
+  library(dplyr)
+  library(readr)
+  library(stringr)
+  library(ggplot2)
+  library(ggalluvial)
+  library(scales)
+  library(svglite)
+})
+
+# ---- Guard against masked dplyr verbs ----
+select    <- dplyr::select
+filter    <- dplyr::filter
+mutate    <- dplyr::mutate
+summarise <- dplyr::summarise
+count     <- dplyr::count
+
+# ---- Input files (same directory) ----
+base_dir <- dge_dir
+fL <- file.path(base_dir, "WTA32vsWT18_All_nc.txt")      # LEFT
+fR <- file.path(base_dir, "HetA32vsWTA32_All_nc.txt")    # RIGHT
+
+label_left  <- "WTA32 vs WT18"
+label_right <- "HetA32 vs WTA32"
+
+# ---- Helpers ----
+clean_reg <- function(x) {
+  x <- str_trim(as.character(x))
+  x <- str_to_lower(x)
+
+  dplyr::case_when(
+    x %in% c("upregulated", "up", "u") ~ "Upregulated",
+    x %in% c("downregulated", "down", "dn", "d") ~ "Downregulated",
+    x %in% c("not significant", "not_significant", "ns", "n.s.", "n.s") ~ "Not significant",
+    TRUE ~ NA_character_
+  )
+}
+
+read_dge <- function(path, comparison_name, id_col = "FlyBaseID") {
+  df <- read_tsv(path, show_col_types = FALSE)
+  stopifnot(id_col %in% names(df))
+  stopifnot("regulation" %in% names(df))
+
+  df %>%
+    transmute(
+      gene_id    = .data[[id_col]],
+      regulation = clean_reg(regulation),
+      comparison = comparison_name
+    ) %>%
+    filter(!is.na(gene_id), !is.na(regulation)) %>%
+    distinct(gene_id, .keep_all = TRUE)
+}
+
+# ---- Read data ----
+L <- read_dge(fL, label_left,  id_col = "FlyBaseID")
+R <- read_dge(fR, label_right, id_col = "FlyBaseID")
+
+# ---- UNION join + Absent ----
+joined_union <- full_join(
+  L %>% select(gene_id, reg_L = regulation),
+  R %>% select(gene_id, reg_R = regulation),
+  by = "gene_id"
+) %>%
+  mutate(
+    reg_L = if_else(is.na(reg_L), "Absent", reg_L),
+    reg_R = if_else(is.na(reg_R), "Absent", reg_R)
+  )
+
+# ---- Filter out NS->NS ----
+joined_filt <- joined_union %>%
+  filter(!(reg_L == "Not significant" & reg_R == "Not significant"))
+
+# ---- Summarize counts for alluvial ----
+strata_levels <- c("Upregulated", "Downregulated", "Not significant", "Absent")
+
+flows_counts <- joined_filt %>%
+  mutate(
+    reg_left  = factor(reg_L, levels = strata_levels),
+    reg_right = factor(reg_R, levels = strata_levels)
+  ) %>%
+  count(reg_left, reg_right, name = "n")
+
+# ---- Stratum labels (counts) ----
+stratum_left_n <- flows_counts %>%
+  group_by(reg_left) %>%
+  summarise(n = sum(n), .groups = "drop") %>%
+  mutate(axis = label_left, stratum = reg_left)
+
+stratum_right_n <- flows_counts %>%
+  group_by(reg_right) %>%
+  summarise(n = sum(n), .groups = "drop") %>%
+  mutate(axis = label_right, stratum = reg_right)
+
+stratum_labs_n <- bind_rows(stratum_left_n, stratum_right_n) %>%
+  mutate(label = paste0(as.character(stratum), "\n", scales::comma(n)))
+# If labels clutter, uncomment:
+# %>% filter(n >= 0.04 * sum(flows_counts$n))
+
+# ---- Plot (COUNTS) ----
+p_counts <- ggplot(
+  flows_counts,
+  aes(axis1 = reg_left, axis2 = reg_right, y = n)
+) +
+  geom_alluvium(aes(fill = reg_left), width = 0.3, alpha = 0.80) +
+  geom_stratum(width = 0.3, color = "black", fill = "white") +
+  geom_text(
+    data = stratum_labs_n,
+    inherit.aes = FALSE,
+    aes(x = axis, stratum = stratum, y = n, label = label),
+    stat = "stratum",
+    size = 3.6,
+    lineheight = 0.8
+  ) +
+  scale_x_discrete(
+    limits = c(label_left, label_right),
+    expand = c(0.05, 0.05)
+  ) +
+  scale_y_continuous(
+    #limits = c(0, 6000),
+    breaks = seq(0, 5000, by = 1000),
+    expand = expansion(mult = c(0.02, 0.05))
+  ) +
+  guides(fill = "none") +
+  labs(
+    x = NULL,
+    y = "Gene count",
+    title = NULL,
+    #subtitle = "Union + Absent; excluding genes that are Not significant in both"
+  ) +
+  #theme_minimal() +
+  theme(axis.ticks.y = element_line(color = "black"),
+    axis.text.x = element_text(size = 10, color = "black"),
+    axis.text.y = element_text(size = 12, color = "black"),
+    axis.title.y = element_text(size = 14, color = "black"),
+    # remove x gridlines if you want cleaner look
+    panel.grid.major.x = element_blank(),
+    panel.grid.minor.x = element_blank(),
+    panel.grid.major.y = element_blank(),
+    panel.grid.minor.y = element_blank(),
+    panel.border = element_rect(color = "black", fill = NA, linewidth = 1),
+    axis.line = element_blank()
+    
+  )
+
+print(p_counts)
+ggsave(file.path(output_dir, "Alluvial_counts_WTA32vsWT18_LEFT_HetA32vsWTA32_RIGHT.pdf"),
+       p_counts, width = 5.3, height = 6)
+ggsave(file.path(output_dir, "Alluvial_counts_WTA32vsWT18_LEFT_HetA32vsWTA32_RIGHT.svg"),
+       p_counts, width = 5.3, height = 6)
+```
+
+## Original analysis block 10
+
+```{r alluvial-10}
+# ============================================================
+# COUNTS Alluvial plot (UNION + Absent), excluding NS->NS
+# LEFT  = WTC32 vs WT18   (fL)
+# RIGHT = HetC32 vs WTC32 (fR)
+# Outputs: PNG + TSV with FlyBaseIDs per transition + gene list files
+# ============================================================
+
+suppressPackageStartupMessages({
+  library(dplyr)
+  library(readr)
+  library(stringr)
+  library(ggplot2)
+  library(ggalluvial)
+  library(scales)
+  library(svglite)
+})
+
+# ---- Guard against masked dplyr verbs ----
+select    <- dplyr::select
+filter    <- dplyr::filter
+mutate    <- dplyr::mutate
+summarise <- dplyr::summarise
+count     <- dplyr::count
+
+# ---- Input files (same directory) ----
+base_dir <- dge_dir
+fL <- file.path(base_dir, "WTC32vsWT18_All_nc.txt")       # LEFT
+fR <- file.path(base_dir, "HetC32vsWTC32_All_nc.txt")     # RIGHT
+
+label_left  <- "WTC32 vs WT18"
+label_right <- "HetC32 vs WTC32"
+
+# ---- Helpers ----
+clean_reg <- function(x) {
+  x <- str_trim(as.character(x))
+  x <- str_to_lower(x)
+
+  dplyr::case_when(
+    x %in% c("upregulated", "up", "u") ~ "Upregulated",
+    x %in% c("downregulated", "down", "dn", "d") ~ "Downregulated",
+    x %in% c("not significant", "not_significant", "ns", "n.s.", "n.s") ~ "Not significant",
+    TRUE ~ NA_character_
+  )
+}
+
+read_dge <- function(path, comparison_name, id_col = "FlyBaseID") {
+  df <- read_tsv(path, show_col_types = FALSE)
+  stopifnot(id_col %in% names(df))
+  stopifnot("regulation" %in% names(df))
+
+  df %>%
+    transmute(
+      gene_id    = .data[[id_col]],
+      regulation = clean_reg(regulation),
+      comparison = comparison_name
+    ) %>%
+    filter(!is.na(gene_id), !is.na(regulation)) %>%
+    distinct(gene_id, .keep_all = TRUE)
+}
+
+# ---- Read data ----
+L <- read_dge(fL, label_left,  id_col = "FlyBaseID")
+R <- read_dge(fR, label_right, id_col = "FlyBaseID")
+
+# ---- UNION join + Absent ----
+joined_union <- full_join(
+  L %>% select(gene_id, reg_L = regulation),
+  R %>% select(gene_id, reg_R = regulation),
+  by = "gene_id"
+) %>%
+  mutate(
+    reg_L = if_else(is.na(reg_L), "Absent", reg_L),
+    reg_R = if_else(is.na(reg_R), "Absent", reg_R)
+  )
+
+# ---- Filter out NS->NS ----
+joined_filt <- joined_union %>%
+  filter(!(reg_L == "Not significant" & reg_R == "Not significant"))
+
+# ---- Summarize counts for alluvial ----
+strata_levels <- c("Upregulated", "Downregulated", "Not significant", "Absent")
+
+flows_counts <- joined_filt %>%
+  mutate(
+    reg_left  = factor(reg_L, levels = strata_levels),
+    reg_right = factor(reg_R, levels = strata_levels)
+  ) %>%
+  count(reg_left, reg_right, name = "n")
+
+# ---- Stratum labels (counts) ----
+stratum_left_n <- flows_counts %>%
+  group_by(reg_left) %>%
+  summarise(n = sum(n), .groups = "drop") %>%
+  mutate(axis = label_left, stratum = reg_left)
+
+stratum_right_n <- flows_counts %>%
+  group_by(reg_right) %>%
+  summarise(n = sum(n), .groups = "drop") %>%
+  mutate(axis = label_right, stratum = reg_right)
+
+stratum_labs_n <- bind_rows(stratum_left_n, stratum_right_n) %>%
+  mutate(label = paste0(as.character(stratum), "\n", scales::comma(n)))
+# If labels clutter, uncomment:
+# %>% filter(n >= 0.04 * sum(flows_counts$n))
+
+# ---- Plot (COUNTS) ----
+p_counts <- ggplot(
+  flows_counts,
+  aes(axis1 = reg_left, axis2 = reg_right, y = n)
+) +
+  geom_alluvium(aes(fill = reg_left), width = 0.3, alpha = 0.80) +
+  geom_stratum(width = 0.3, color = "black", fill = "white") +
+  geom_text(
+    data = stratum_labs_n,
+    inherit.aes = FALSE,
+    aes(x = axis, stratum = stratum, y = n, label = label),
+    stat = "stratum",
+    size = 3.6,
+    lineheight = 0.8
+  ) +
+  scale_x_discrete(
+    limits = c(label_left, label_right),
+    expand = c(0.05, 0.05)
+  ) +
+  scale_y_continuous(
+    #limits = c(0, 6000),
+    breaks = seq(0, 5000, by = 1000),
+    expand = expansion(mult = c(0.02, 0.05))
+  ) +
+  guides(fill = "none") +
+  labs(
+    x = NULL,
+    y = "Gene count",
+    title = NULL,
+    #subtitle = "Union + Absent; excluding genes that are Not significant in both"
+  ) +
+  #theme_minimal() +
+  theme(axis.ticks.y = element_line(color = "black"),
+    axis.text.x = element_text(size = 10, color = "black"),
+    axis.text.y = element_text(size = 12, color = "black"),
+    axis.title.y = element_text(size = 14, color = "black"),
+    # remove x gridlines if you want cleaner look
+    panel.grid.major.x = element_blank(),
+    panel.grid.minor.x = element_blank(),
+    panel.grid.major.y = element_blank(),
+    panel.grid.minor.y = element_blank(),
+    panel.border = element_rect(color = "black", fill = NA, linewidth = 1),
+    axis.line = element_blank()
+    
+  )
+
+print(p_counts)
+ggsave(file.path(output_dir, "Alluvial_counts_WTC32vsWT18_LEFT_HetC32vsWTC32_RIGHT.pdf"),
+       p_counts, width = 5.3, height = 6)
+ggsave(file.path(output_dir, "Alluvial_counts_WTC32vsWT18_LEFT_HetC32vsWTC32_RIGHT.svg"),
+       p_counts, width = 5.3, height = 6)
+```
+
+```{r session-info}
+capture.output(sessionInfo(), file = file.path(output_dir, "sessionInfo.txt"))
+```

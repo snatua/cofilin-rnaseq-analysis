@@ -1,0 +1,3 @@
+# Analysis inputs and reference results
+
+`counts_reverse/` contains 39 original two-column HTSeq count files including the five summary rows. `original_dge/` contains 21 original All/Up/Dn tables for independent comparison. All files retain their original names and contents. See `../metadata/samples.tsv` and `../metadata/analysis_samples.tsv` for sample membership and order. Do not substitute normalized counts or change the original library-size handling. Regenerated outputs are written under `results/` separately. Raw reads are not included; the accession will be supplied before public release.

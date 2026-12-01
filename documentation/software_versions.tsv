@@ -1,0 +1,120 @@
+component	version	provenance
+FastQC	0.11.9	Reported manuscript version; command reconstructed
+STAR genomeGenerate	2.7.10b_alpha_220111	Original supplied log
+STAR alignReads	2.7.11b	Reported manuscript version; historical alignment log not supplied
+SAMtools	not recorded	Original indexing command supplied
+HTSeq	2.0.2	Reported manuscript version
+FlyBase	r6.50	Original reference FASTA/GTF names
+R	4.2.2 Patched	Observed workstation validation
+Ubuntu	22.04.5 LTS	Observed workstation validation
+Pandoc	not recorded	Required for HTML rendering
+PANGEA	not recorded	Reported Direct GO Biological Processes
+AnnotationDbi	1.60.2	Observed validation sessionInfo
+aplot	0.2.9	Observed validation sessionInfo
+Biobase	2.58.0	Observed validation sessionInfo
+BiocGenerics	0.44.0	Observed validation sessionInfo
+Biostrings	2.66.0	Observed validation sessionInfo
+bit	4.6.0	Observed validation sessionInfo
+bit64	4.0.5	Observed validation sessionInfo
+bitops	1.0-7	Observed validation sessionInfo
+blob	1.3.0	Observed validation sessionInfo
+bslib	0.10.0	Observed validation sessionInfo
+cachem	1.1.0	Observed validation sessionInfo
+Cairo	1.7-0	Observed validation sessionInfo
+circlize	0.4.18	Observed validation sessionInfo
+cli	3.6.5	Observed validation sessionInfo
+clue	0.3-68	Observed validation sessionInfo
+cluster	2.1.4	Observed validation sessionInfo
+codetools	0.2-20	Observed validation sessionInfo
+colorspace	2.1-2	Observed validation sessionInfo
+compiler	4.2.2	Observed validation sessionInfo
+ComplexHeatmap	2.21.1	Observed validation sessionInfo
+cowplot	1.2.0	Observed validation sessionInfo
+crayon	1.5.3	Observed validation sessionInfo
+DBI	1.3.0	Observed validation sessionInfo
+dichromat	2.0-0.1	Observed validation sessionInfo
+digest	0.6.39	Observed validation sessionInfo
+doParallel	1.0.17	Observed validation sessionInfo
+dplyr	1.2.1	Observed validation sessionInfo
+edgeR	3.40.2	Observed validation sessionInfo
+evaluate	1.0.5	Observed validation sessionInfo
+farver	2.1.2	Observed validation sessionInfo
+fastmap	1.2.0	Observed validation sessionInfo
+foreach	1.5.2	Observed validation sessionInfo
+fs	2.0.1	Observed validation sessionInfo
+generics	0.1.4	Observed validation sessionInfo
+GenomeInfoDb	1.34.9	Observed validation sessionInfo
+GenomeInfoDbData	1.2.9	Observed validation sessionInfo
+GetoptLong	1.1.1	Observed validation sessionInfo
+ggalluvial	0.12.6	Observed validation sessionInfo
+ggbreak	0.1.7	Observed validation sessionInfo
+ggfun	0.2.0	Observed validation sessionInfo
+ggplot2	4.0.2	Observed validation sessionInfo
+ggplotify	0.1.3	Observed validation sessionInfo
+ggrepel	0.9.8	Observed validation sessionInfo
+GlobalOptions	0.1.2	Observed validation sessionInfo
+glue	1.8.0	Observed validation sessionInfo
+gridGraphics	0.5-1	Observed validation sessionInfo
+gtable	0.3.6	Observed validation sessionInfo
+hms	1.1.4	Observed validation sessionInfo
+htmltools	0.5.9	Observed validation sessionInfo
+httr	1.4.8	Observed validation sessionInfo
+IRanges	2.32.0	Observed validation sessionInfo
+iterators	1.0.14	Observed validation sessionInfo
+jquerylib	0.1.4	Observed validation sessionInfo
+jsonlite	2.0.0	Observed validation sessionInfo
+KEGGREST	1.38.0	Observed validation sessionInfo
+knitr	1.51	Observed validation sessionInfo
+labeling	0.4.2	Observed validation sessionInfo
+lattice	0.20-45	Observed validation sessionInfo
+lifecycle	1.0.5	Observed validation sessionInfo
+limma	3.54.2	Observed validation sessionInfo
+locfit	1.5-9.12	Observed validation sessionInfo
+magrittr	2.0.5	Observed validation sessionInfo
+matrixStats	1.5.0	Observed validation sessionInfo
+memoise	2.0.1	Observed validation sessionInfo
+org.Dm.eg.db	3.16.0	Observed validation sessionInfo
+otel	0.2.0	Observed validation sessionInfo
+parallel	4.2.2	Observed validation sessionInfo
+patchwork	1.3.2	Observed validation sessionInfo
+pillar	1.11.1	Observed validation sessionInfo
+pkgconfig	2.0.3	Observed validation sessionInfo
+png	0.1-9	Observed validation sessionInfo
+purrr	1.2.1	Observed validation sessionInfo
+R6	2.6.1	Observed validation sessionInfo
+ragg	1.3.3	Observed validation sessionInfo
+rappdirs	0.3.3	Observed validation sessionInfo
+RColorBrewer	1.1-3	Observed validation sessionInfo
+Rcpp	1.1.1	Observed validation sessionInfo
+RCurl	1.98-1.18	Observed validation sessionInfo
+readr	2.2.0	Observed validation sessionInfo
+rjson	0.2.21	Observed validation sessionInfo
+rlang	1.2.0	Observed validation sessionInfo
+rmarkdown	2.31	Observed validation sessionInfo
+RSQLite	2.4.6	Observed validation sessionInfo
+S4Vectors	0.36.2	Observed validation sessionInfo
+S7	0.2.1	Observed validation sessionInfo
+sass	0.4.10	Observed validation sessionInfo
+scales	1.4.0	Observed validation sessionInfo
+shape	1.4.6	Observed validation sessionInfo
+splines	4.2.2	Observed validation sessionInfo
+statmod	1.5.1	Observed validation sessionInfo
+stringi	1.8.7	Observed validation sessionInfo
+stringr	1.6.0	Observed validation sessionInfo
+svglite	2.2.2	Observed validation sessionInfo
+systemfonts	1.3.2	Observed validation sessionInfo
+textshaping	0.3.6	Observed validation sessionInfo
+tibble	3.3.1	Observed validation sessionInfo
+tidyr	1.3.2	Observed validation sessionInfo
+tidyselect	1.2.1	Observed validation sessionInfo
+tools	4.2.2	Observed validation sessionInfo
+tzdb	0.5.0	Observed validation sessionInfo
+vctrs	0.7.2	Observed validation sessionInfo
+vroom	1.7.1	Observed validation sessionInfo
+withr	3.0.2	Observed validation sessionInfo
+x86	64-linux-gnu, 64-pc-linux-gnu	Observed validation sessionInfo
+xfun	0.57	Observed validation sessionInfo
+XVector	0.38.0	Observed validation sessionInfo
+yaml	2.3.12	Observed validation sessionInfo
+yulab.utils	0.2.4	Observed validation sessionInfo
+zlibbioc	1.44.0	Observed validation sessionInfo

@@ -1,0 +1,8 @@
+comparison	numerator	denominator	n_numerator	n_denominator	direction	method
+WTC32vsWT18	WT_C32	WT_18	5	6	numerator minus denominator	CPM > 1 in >= 2 samples; TMM; robust dispersion; GLM LRT
+WTA32vsWT18	WT_A32	WT_18	6	6	numerator minus denominator	CPM > 1 in >= 2 samples; TMM; robust dispersion; GLM LRT
+HetC32vsHet18	Het_C32	Het_18	6	6	numerator minus denominator	CPM > 1 in >= 2 samples; TMM; robust dispersion; GLM LRT
+HetA32vsHet18	Het_A32	Het_18	6	6	numerator minus denominator	CPM > 1 in >= 2 samples; TMM; robust dispersion; GLM LRT
+Het18vsWT18	Het_18	WT_18	6	6	numerator minus denominator	CPM > 1 in >= 2 samples; TMM; robust dispersion; GLM LRT
+HetC32vsWTC32	Het_C32	WT_C32	6	5	numerator minus denominator	CPM > 1 in >= 2 samples; TMM; robust dispersion; GLM LRT
+HetA32vsWTA32	Het_A32	WT_A32	6	6	numerator minus denominator	CPM > 1 in >= 2 samples; TMM; robust dispersion; GLM LRT

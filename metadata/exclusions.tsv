@@ -1,0 +1,2 @@
+sample_id	group	included	reason	evidence
+WT_C32_R1	WT_C32	no	Outlier identified in preliminary MDS; excluded from final DGE	User-confirmed; original preliminary MDS not supplied

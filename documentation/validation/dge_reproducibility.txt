@@ -1,0 +1,22 @@
+PASS	WTC32vsWT18_All_nc.txt	original=7598	new=7598	missing=0	extra=0	changed=0
+PASS	WTC32vsWT18_Up_nc.txt	original=1967	new=1967	missing=0	extra=0	changed=0
+PASS	WTC32vsWT18_Dn_nc.txt	original=1654	new=1654	missing=0	extra=0	changed=0
+PASS	WTA32vsWT18_All_nc.txt	original=7592	new=7592	missing=0	extra=0	changed=0
+PASS	WTA32vsWT18_Up_nc.txt	original=2052	new=2052	missing=0	extra=0	changed=0
+PASS	WTA32vsWT18_Dn_nc.txt	original=1931	new=1931	missing=0	extra=0	changed=0
+PASS	HetC32vsHet18_All_nc.txt	original=7830	new=7830	missing=0	extra=0	changed=0
+PASS	HetC32vsHet18_Up_nc.txt	original=820	new=820	missing=0	extra=0	changed=0
+PASS	HetC32vsHet18_Dn_nc.txt	original=716	new=716	missing=0	extra=0	changed=0
+PASS	HetA32vsHet18_All_nc.txt	original=7843	new=7843	missing=0	extra=0	changed=0
+PASS	HetA32vsHet18_Up_nc.txt	original=344	new=344	missing=0	extra=0	changed=0
+PASS	HetA32vsHet18_Dn_nc.txt	original=273	new=273	missing=0	extra=0	changed=0
+PASS	Het18vsWT18_All_nc.txt	original=7664	new=7664	missing=0	extra=0	changed=0
+PASS	Het18vsWT18_Up_nc.txt	original=592	new=592	missing=0	extra=0	changed=0
+PASS	Het18vsWT18_Dn_nc.txt	original=314	new=314	missing=0	extra=0	changed=0
+PASS	HetC32vsWTC32_All_nc.txt	original=7723	new=7723	missing=0	extra=0	changed=0
+PASS	HetC32vsWTC32_Up_nc.txt	original=694	new=694	missing=0	extra=0	changed=0
+PASS	HetC32vsWTC32_Dn_nc.txt	original=297	new=297	missing=0	extra=0	changed=0
+PASS	HetA32vsWTA32_All_nc.txt	original=7824	new=7824	missing=0	extra=0	changed=0
+PASS	HetA32vsWTA32_Up_nc.txt	original=2109	new=2109	missing=0	extra=0	changed=0
+PASS	HetA32vsWTA32_Dn_nc.txt	original=1413	new=1413	missing=0	extra=0	changed=0
+0 of 21 exports failed or could not be compared.

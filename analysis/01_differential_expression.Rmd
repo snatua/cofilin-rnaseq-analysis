@@ -1,0 +1,1100 @@
+---
+title: "Differential expression and volcano plots"
+output: html_notebook
+---
+
+Seven pairwise analyses. Sample membership and order are extracted from the original DGE notebook. No change to the edgeR model or significance criteria. Positive logFC indicates the numerator in `metadata/contrasts.tsv`. Run from the original HTSeq counts.
+
+```{r setup, include=FALSE}
+root <- Sys.getenv("COFILIN_ROOT", unset = getwd())
+root <- normalizePath(root, mustWork = TRUE)
+while (!file.exists(file.path(root, "metadata", "samples.tsv"))) {
+  parent <- dirname(root)
+  if (identical(parent, root)) stop("Cannot locate repository; set COFILIN_ROOT.")
+  root <- parent
+}
+source(file.path(root, "analysis", "common.R"), local = TRUE)
+suppressPackageStartupMessages({
+  library(edgeR)
+  library(ggplot2)
+  library(ggbreak)
+  library(patchwork)
+  library(cowplot)
+  library(ggrepel)
+  library(dplyr)
+  library(AnnotationDbi)
+  library(org.Dm.eg.db)
+  library(grid)
+})
+dge_dir <- make_output_dir("dge")
+volcano_dir <- make_output_dir("volcano")
+
+```
+
+## WTC32vsWT18
+
+```{r WTC32vsWT18}
+counts <- count_files_for("WTC32vsWT18")
+dge <- readDGE(counts, header=FALSE)
+MetaTags <- grep("^__", rownames(dge))
+dge = dge[-MetaTags,]
+dim(dge)
+group <- as.factor(rep(c("S5_18", "S5_32"), c(6,5)))
+dge$samples$group <- group
+keep <- rowSums(cpm(dge) > 1) >= 2
+dge <- dge[keep, ]
+dim(dge)
+#Perform TMM normalization
+TMM = calcNormFactors(dge, method="TMM")
+par(mfrow=c(1,2))
+plotMDS(TMM, col = rep(c('red', 'orange'), times = c(6, 5)), cex=0.6)
+title(main="Sample groups")
+plotMDS(TMM, labels=group, col = rep(c('red', 'orange'), times = c(6, 5)), cex=0.6)
+title(main="Sample groups")
+
+#Make design matrix for the regression (no intercept!).
+design <- model.matrix(~0+group)
+colnames(design) <- gsub("group", "", colnames(design))
+rownames(design) <- colnames(TMM)
+design
+#Fit regression and perform hypothesis tests.
+TMM <- estimateDisp(TMM, design, robust=TRUE)
+TMM$common.dispersion
+plotBCV(TMM)
+#Fit genewise glms
+fit <- glmFit(TMM, design)
+# Test the contrast in the order of the original design matrix.
+lrt12<- glmLRT(fit, contrast=c(-1,1))
+topTags(lrt12)
+summary(decideTests(lrt12))
+plotMD(lrt12)
+abline(h=c(-1, 1), col="cyan")
+de12 <- decideTests(lrt12)
+tab12 <- topTags(lrt12, n=Inf, sort="none")$table
+UpGenes12 <- tab12[de12 == 1,]
+DownGenes12 <- tab12[de12 == -1,]
+#cat(rownames(DownGenes12), sep = "\n")
+#cat(rownames(UpGenes12), sep = "\n")
+iv <- match("FBgn0286924", rownames(lrt12$table))
+
+lrt12$table[iv,]
+
+# Define colors for upregulated (red), downregulated (green), and not significant (gray) genes
+up_color <- "#d95f02"
+down_color <- "#1b9e77"
+not_sig_color <- "gray"
+
+  tab12$symbol <- mapIds(org.Dm.eg.db, 
+                            keys=row.names(tab12), 
+                            column="SYMBOL", 
+                            keytype="FLYBASE",
+                            multiVals="first")
+# Create a column indicating whether each gene is upregulated, downregulated, or not significantly differentially expressed
+tab12$regulation <- ifelse(tab12$logFC > 0 & tab12$FDR < 0.05, "Upregulated",
+                      ifelse(tab12$logFC < 0 & tab12$FDR < 0.05, "Downregulated", "Not significant"))
+
+# Convert the regulation column to a factor with levels ordered as "upregulated", "downregulated", and "not significant"
+tab12$regulation <- factor(tab12$regulation, levels = c("Upregulated", "Downregulated", "Not significant"))
+
+tab12$neglog10PValue <- -log10(tab12$PValue)
+tab12$neglog10PValue[tab12$neglog10PValue > 10] <- 10
+tab12$neglog10FDR <- -log10(tab12$FDR)
+tab12$neglog10FDR[tab12$neglog10FDR > 10] <- 10
+tab12$FlyBaseID <- rownames(tab12)
+
+highlighted <- c("FBgn0001224","FBgn0001225","FBgn0015245","FBgn0001233","FBgn0001230","FBgn0001220","FBgn0266599","FBgn0002174","FBgn0050156","FBgn0030479","FBgn0031287","FBgn0022986","FBgn0035235","FBgn0264001","FBgn0265298","FBgn0031452","FBgn0285954","FBgn0033859","FBgn0022943","FBgn0036314","FBgn0040534","FBgn0031493")
+data = subset(tab12, FlyBaseID %in% highlighted & regulation != "Not significant")
+
+Up <- tab12 %>%
+  filter(regulation == "Upregulated") %>%
+  arrange(desc(logFC))
+Dn <- tab12 %>%
+  filter(regulation == "Downregulated") %>%
+  arrange(logFC)
+NS <- tab12 %>% filter(regulation == "Not significant")
+n_increased <- nrow(Up)
+n_decreased <- nrow(Dn)
+n_NS <- nrow(NS)
+
+# Generate volcano plot with different colors for upregulated, downregulated, and not significant genes
+
+# Generate volcano plot with different colors for upregulated, downregulated, and not significant genes
+p_volcano <- ggplot(tab12, aes(x = logFC, y = neglog10FDR, color = regulation)) +
+ geom_point(size = ifelse(tab12$regulation != "Not significant", 0.5, 0.3)) +
+  scale_x_continuous(breaks = seq(floor(min(tab12$logFC)), ceiling(max(tab12$logFC)), 2))+
+  scale_color_manual(values = c(up_color, down_color, not_sig_color), 
+                    labels = c(
+      bquote( "Upregulated" ~ "(n =" ~ .(n_increased) * ")"),
+      bquote( "Downregulated" ~ "(n =" ~ .(n_decreased) * ")"),
+      bquote( "Not Significant" ~ "(n =" ~ .(n_NS) * ")"))) +
+   geom_hline(yintercept = -log10(0.05), linetype = "dotted", color = "grey") +
+  labs( title = "WT chronic 32°C", x=expression(~log[2]("Fold change")), y=expression(~-log[10]("P adj")))+
+  theme_bw() +
+  theme(axis.text.y = element_text(size =12, face = "plain", color = "black", angle = 0, vjust = 0.5),
+        axis.text.x = element_text(size = 12, face = "plain", color = "black", angle = 0, vjust = 0.5),
+        axis.title = element_text(size = 12, face = "plain"),
+        axis.title.x = element_text(hjust = 0.5),
+        plot.title = element_text(size = 12, face = "plain", color = "black", hjust =0.5),
+        legend.title = element_blank(),
+        legend.position = c(0.18, 0.06),
+    legend.direction = "vertical", 
+    legend.background = element_blank(),
+    legend.key = element_rect(color = "black", linewidth = 0.25, linetype = "solid"),
+    legend.text = element_text(size = 7),
+    legend.key.size = unit(0.20, "cm"), 
+    legend.key.height = unit(0.25, "cm"))+
+  geom_label_repel(
+    data = data,
+    aes(label = symbol),
+    segment.color = "black",
+    box.padding = 0.05,
+    label.padding = 0.05,
+    point.padding = 1e-06,
+    max.iter = 100000,
+    nudge_x = ifelse(data$logFC < 0, -3, 2),   # bigger push = longer lines
+    nudge_y = -0.5,
+    size = 3,
+    hjust = 0,
+    vjust = 0.5,
+    max.overlaps = Inf,
+    direction = "both",
+    min.segment.length = 0,                    # always draw segment
+    seed = 123,                                # reproducible layout
+    show.legend = FALSE
+  )
+
+print(p_volcano)
+ggsave(file.path(volcano_dir, "WTC32vsWT18_volcano_labeled_nc.pdf"), plot = p_volcano, height =4, width = 4.5)
+
+
+# Add gene_id column from row names
+tab12$FlyBaseID <- rownames(tab12)
+
+# Reorder the columns with gene_id as the first column
+tab12 <- tab12[, c("FlyBaseID", names(tab12)[-which(names(tab12) == "FlyBaseID")])]
+write.table(tab12, file = file.path(dge_dir, "WTC32vsWT18_All_nc.txt"), sep = "\t", quote = FALSE, row.names = FALSE)
+
+S5_32_enriched <- tab12[tab12$regulation == "Upregulated", ]
+write.table(S5_32_enriched, file = file.path(dge_dir, "WTC32vsWT18_Up_nc.txt"), sep = "\t", quote = FALSE, row.names = FALSE)
+
+S5_18_enriched <- tab12[tab12$regulation == "Downregulated", ]
+write.table(S5_18_enriched, file = file.path(dge_dir, "WTC32vsWT18_Dn_nc.txt"), sep = "\t", quote = FALSE, row.names = FALSE)
+
+# Exact tested gene universe for PANGEA; separate from significant gene lists.
+writeLines(tab12$FlyBaseID, file.path(dge_dir, "WTC32vsWT18_background.txt"))
+```
+
+## WTA32vsWT18
+
+```{r WTA32vsWT18}
+counts <- count_files_for("WTA32vsWT18")
+
+
+dge <- readDGE(counts,  header=FALSE)
+MetaTags <- grep("^__", rownames(dge))
+dge = dge[-MetaTags,]
+dim(dge)
+group <- as.factor(rep(c("S5_18", "S5_T32"), c(6,6)))
+dge$samples$group <- group
+keep <- rowSums(cpm(dge) > 1) >= 2
+dge <- dge[keep, ]
+dim(dge)
+#Perform TMM normalization
+TMM = calcNormFactors(dge, method="TMM")
+par(mfrow=c(1,2))
+plotMDS(TMM, col = rep(c('red', 'orange'), each = 6), cex=0.6)
+title(main="Sample groups")
+plotMDS(TMM, labels=group, col = rep(c('red', 'orange'), each = 6), cex=0.6)
+title(main="Sample groups")
+
+#Make design matrix for the regression (no intercept!).
+design <- model.matrix(~0+group)
+colnames(design) <- gsub("group", "", colnames(design))
+rownames(design) <- colnames(TMM)
+design
+#Fit regression and perform hypothesis tests.
+TMM <- estimateDisp(TMM, design, robust=TRUE)
+TMM$common.dispersion
+plotBCV(TMM)
+#Fit genewise glms
+fit <- glmFit(TMM, design)
+# Test the contrast in the order of the original design matrix.
+lrt12<- glmLRT(fit, contrast=c(-1,1))
+topTags(lrt12)
+summary(decideTests(lrt12))
+plotMD(lrt12)
+abline(h=c(-1, 1), col="cyan")
+de12 <- decideTests(lrt12)
+tab12 <- topTags(lrt12, n=Inf, sort="none")$table
+UpGenes12 <- tab12[de12 == 1,]
+DownGenes12 <- tab12[de12 == -1,]
+#cat(rownames(DownGenes12), sep = "\n")
+#cat(rownames(UpGenes12), sep = "\n")
+iv <- match("FBgn0011726", rownames(lrt12$table))
+
+lrt12$table[iv,]
+
+# Define colors for upregulated (red), downregulated (green), and not significant (gray) genes
+up_color <- "#d95f02"
+down_color <- "#1b9e77"
+not_sig_color <- "gray"
+  
+  tab12$symbol <- mapIds(org.Dm.eg.db, 
+                            keys=row.names(tab12), 
+                            column="SYMBOL", 
+                            keytype="FLYBASE",
+                            multiVals="first")
+# Create a column indicating whether each gene is upregulated, downregulated, or not significantly differentially expressed
+tab12$regulation <- ifelse(tab12$logFC > 0 & tab12$FDR < 0.05, "Upregulated",
+                      ifelse(tab12$logFC < 0 & tab12$FDR < 0.05, "Downregulated", "Not significant"))
+
+# Convert the regulation column to a factor with levels ordered as "upregulated", "downregulated", and "not significant"
+tab12$regulation <- factor(tab12$regulation, levels = c("Upregulated", "Downregulated", "Not significant"))
+
+tab12$neglog10PValue <- -log10(tab12$PValue)
+tab12$neglog10PValue[tab12$neglog10PValue > 10] <- 10
+tab12$neglog10FDR <- -log10(tab12$FDR)
+tab12$neglog10FDR[tab12$neglog10FDR > 10] <- 10
+tab12$FlyBaseID <- rownames(tab12)
+highlighted <- c("FBgn0001230","FBgn0013278","FBgn0051354","FBgn0013279","FBgn0013276","FBgn0001224","FBgn0001229","FBgn0013275","FBgn0001233","FBgn0001225","FBgn0266599","FBgn0026418","FBgn0263106","FBgn0050156","FBgn0286786","FBgn0031287","FBgn0033210","FBgn0029094","FBgn0037716","FBgn0033859","FBgn0264001","FBgn0037531","FBgn0039139","FBgn0000543","FBgn0028382","FBgn0034564","FBgn0012058","FBgn0037342","FBgn0037882")
+data = subset(tab12, FlyBaseID %in% highlighted & regulation != "Not significant")
+
+Up <- tab12 %>%
+  filter(regulation == "Upregulated") %>%
+  arrange(desc(logFC))
+Dn <- tab12 %>%
+  filter(regulation == "Downregulated") %>%
+  arrange(logFC)
+NS <- tab12 %>% filter(regulation == "Not significant")
+n_increased <- nrow(Up)
+n_decreased <- nrow(Dn)
+n_NS <- nrow(NS)
+
+# Generate volcano plot with different colors for upregulated, downregulated, and not significant genes
+
+# Generate volcano plot with different colors for upregulated, downregulated, and not significant genes
+p_volcano <- ggplot(tab12, aes(x = logFC, y = neglog10FDR, color = regulation)) +
+ geom_point(size = ifelse(tab12$regulation != "Not significant", 0.5, 0.3)) +
+  scale_x_continuous(breaks = seq(floor(min(tab12$logFC)), ceiling(max(tab12$logFC)), 2))+
+  scale_color_manual(values = c(up_color, down_color, not_sig_color), 
+                    labels = c(
+      bquote( "Upregulated" ~ "(n =" ~ .(n_increased) * ")"),
+      bquote( "Downregulated" ~ "(n =" ~ .(n_decreased) * ")"),
+      bquote( "Not Significant" ~ "(n =" ~ .(n_NS) * ")"))) +
+   geom_hline(yintercept = -log10(0.05), linetype = "dotted", color = "grey") +
+  labs( title = "WT acute 32°C", x=expression(~log[2]("Fold change")), y=expression(~-log[10]("P adj")))+
+  theme_bw() +
+  theme(axis.text.y = element_text(size =12, face = "plain", color = "black", angle = 0, vjust = 0.5),
+        axis.text.x = element_text(size = 12, face = "plain", color = "black", angle = 0, vjust = 0.5),
+        axis.title = element_text(size = 12, face = "plain"),
+        axis.title.x = element_text(hjust = 0.5),
+        plot.title = element_text(size = 12, face = "plain", color = "black", hjust =0.5),
+        legend.title = element_blank(),
+        legend.position = c(0.18, 0.06),
+    legend.direction = "vertical", 
+    legend.background = element_blank(),
+    legend.key = element_rect(color = "black", linewidth = 0.25, linetype = "solid"),
+    legend.text = element_text(size = 7),
+    legend.key.size = unit(0.20, "cm"), 
+    legend.key.height = unit(0.25, "cm"))+
+  geom_label_repel(
+    data = data,
+    aes(label = symbol),
+    segment.color = "black",
+    box.padding = 0.05,
+    label.padding = 0.05,
+    point.padding = 1e-06,
+    max.iter = 100000,
+    nudge_x = ifelse(data$logFC < 0, -3, 2),   # bigger push = longer lines
+    nudge_y = -0.5,
+    size = 3,
+    hjust = 0,
+    vjust = 0.5,
+    max.overlaps = Inf,
+    direction = "both",
+    min.segment.length = 0,                    # always draw segment
+    seed = 123,                                # reproducible layout
+    show.legend = FALSE
+  )
+
+
+print(p_volcano)
+ggsave(file.path(volcano_dir, "WTA32vsWT18_volcano_labeled_nc.pdf"), plot = p_volcano, height =4, width = 4.5)
+
+
+# Reorder the columns with gene_id as the first column
+tab12 <- tab12[, c("FlyBaseID", names(tab12)[-which(names(tab12) == "FlyBaseID")])]
+write.table(tab12, file = file.path(dge_dir, "WTA32vsWT18_All_nc.txt"), sep = "\t", quote = FALSE, row.names = FALSE)
+
+
+S5_T32_enriched <- tab12[tab12$regulation == "Upregulated", ]
+write.table(S5_T32_enriched, file = file.path(dge_dir, "WTA32vsWT18_Up_nc.txt"), sep = "\t", quote = FALSE, row.names = FALSE)
+
+S5_18_enriched <- tab12[tab12$regulation == "Downregulated", ]
+write.table(S5_18_enriched, file = file.path(dge_dir, "WTA32vsWT18_Dn_nc.txt"), sep = "\t", quote = FALSE, row.names = FALSE)
+
+# Exact tested gene universe for PANGEA; separate from significant gene lists.
+writeLines(tab12$FlyBaseID, file.path(dge_dir, "WTA32vsWT18_background.txt"))
+```
+
+## HetC32vsHet18
+
+```{r HetC32vsHet18}
+counts <- count_files_for("HetC32vsHet18")
+dge <- readDGE(counts, header=FALSE)
+MetaTags <- grep("^__", rownames(dge))
+dge = dge[-MetaTags,]
+dim(dge)
+group <- as.factor(rep(c("Het_18", "Het_32"), c(6,6)))
+dge$samples$group <- group
+keep <- rowSums(cpm(dge) > 1) >= 2
+dge <- dge[keep, ]
+dim(dge)
+#Perform TMM normalization
+TMM = calcNormFactors(dge, method="TMM")
+par(mfrow=c(1,2))
+plotMDS(TMM, col = rep(c('red', 'orange'), each = 6), cex=0.6)
+title(main="Sample groups")
+plotMDS(TMM, labels=group, col = rep(c('red', 'orange'), each = 6), cex=0.6)
+title(main="Sample groups")
+#Make design matrix for the regression (no intercept!).
+design <- model.matrix(~0+group)
+colnames(design) <- gsub("group", "", colnames(design))
+rownames(design) <- colnames(TMM)
+design
+#Fit regression and perform hypothesis tests.
+TMM <- estimateDisp(TMM, design, robust=TRUE)
+TMM$common.dispersion
+plotBCV(TMM)
+#Fit genewise glms
+fit <- glmFit(TMM, design)
+# Test the contrast in the order of the original design matrix.
+lrt12<- glmLRT(fit, contrast=c(-1,1))
+topTags(lrt12)
+summary(decideTests(lrt12))
+plotMD(lrt12)
+abline(h=c(-1, 1), col="cyan")
+de12 <- decideTests(lrt12)
+tab12 <- topTags(lrt12, n=Inf, sort="none")$table
+UpGenes12 <- tab12[de12 == 1,]
+DownGenes12 <- tab12[de12 == -1,]
+
+
+
+
+
+
+
+
+
+    tab12$symbol <- mapIds(org.Dm.eg.db, 
+                            keys=row.names(tab12), 
+                            column="SYMBOL", 
+                            keytype="FLYBASE",
+                            multiVals="first")
+
+# Define colors for upregulated (red), downregulated (green), and not significant (gray) genes
+up_color <- "#d95f02"
+down_color <- "#1b9e77"
+not_sig_color <- "gray"
+# Create a column indicating whether each gene is upregulated, downregulated, or not significantly differentially expressed
+tab12$regulation <- ifelse(tab12$logFC > 0 & tab12$FDR < 0.05, "Upregulated",
+                      ifelse(tab12$logFC < 0 & tab12$FDR < 0.05, "Downregulated", "Not significant"))
+
+# Convert the regulation column to a factor with levels ordered as "upregulated", "downregulated", and "not significant"
+tab12$regulation <- factor(tab12$regulation, levels = c("Upregulated", "Downregulated", "Not significant"))
+
+tab12$neglog10PValue <- -log10(tab12$PValue)
+tab12$neglog10PValue[tab12$neglog10PValue > 10] <- 10
+tab12$neglog10FDR <- -log10(tab12$FDR)
+tab12$neglog10FDR[tab12$neglog10FDR > 10] <- 10
+tab12$FlyBaseID <- rownames(tab12)
+highlighted <- c("FBgn0001224","FBgn0015245","FBgn0001233","FBgn0001225","FBgn0001220","FBgn0266599","FBgn0002174","FBgn0050156","FBgn0039689","FBgn0034402","FBgn0030479","FBgn0028577","FBgn0027616","FBgn0032016","FBgn0011640","FBgn0039229","FBgn0027548","FBgn0265998","FBgn0033450","FBgn0004237","FBgn0022987","FBgn0265298","FBgn0022986","FBgn0034731")
+data = subset(tab12, FlyBaseID %in% highlighted & regulation != "Not significant")
+
+Up <- tab12 %>%
+  filter(regulation == "Upregulated") %>%
+  arrange(desc(logFC))
+Dn <- tab12 %>%
+  filter(regulation == "Downregulated") %>%
+  arrange(logFC)
+NS <- tab12 %>% filter(regulation == "Not significant")
+n_increased <- nrow(Up)
+n_decreased <- nrow(Dn)
+n_NS <- nrow(NS)
+
+# Generate volcano plot with different colors for upregulated, downregulated, and not significant genes
+
+# Generate volcano plot with different colors for upregulated, downregulated, and not significant genes
+p_volcano <- ggplot(tab12, aes(x = logFC, y = neglog10FDR, color = regulation)) +
+ geom_point(size = ifelse(tab12$regulation != "Not significant", 0.5, 0.3)) +
+  scale_x_continuous(breaks = seq(floor(min(tab12$logFC)), ceiling(max(tab12$logFC)), 2))+
+  scale_color_manual(values = c(up_color, down_color, not_sig_color), 
+                    labels = c(
+      bquote( "Upregulated" ~ "(n =" ~ .(n_increased) * ")"),
+      bquote( "Downregulated" ~ "(n =" ~ .(n_decreased) * ")"),
+      bquote( "Not Significant" ~ "(n =" ~ .(n_NS) * ")"))) +
+   geom_hline(yintercept = -log10(0.05), linetype = "dotted", color = "grey") +
+  labs(title = expression(italic("cofilin")^"+/-" ~ "chronic 32" * degree * "C"), x = expression(~log[2]("Fold change")), y = expression(~-log[10]("P adj")))+
+  theme_bw() +
+  theme(axis.text.y = element_text(size =12, face = "plain", color = "black", angle = 0, vjust = 0.5),
+        axis.text.x = element_text(size = 12, face = "plain", color = "black", angle = 0, vjust = 0.5),
+        axis.title = element_text(size = 12, face = "plain"),
+        axis.title.x = element_text(hjust = 0.5),
+        plot.title = element_text(size = 12, face = "bold", color = "black", hjust =0.5),
+        legend.title = element_blank(),
+        legend.position = c(0.18, 0.06),
+    legend.direction = "vertical", 
+    legend.background = element_blank(),
+    legend.key = element_rect(color = "black", linewidth = 0.25, linetype = "solid"),
+    legend.text = element_text(size = 7),
+    legend.key.size = unit(0.20, "cm"), 
+    legend.key.height = unit(0.25, "cm"))+
+  geom_label_repel(
+    data = data,
+    aes(label = symbol),
+    segment.color = "black",
+    box.padding = 0.05,
+    label.padding = 0.05,
+    point.padding = 1e-06,
+    max.iter = 100000,
+    nudge_x = ifelse(data$logFC < 0, -3, 2),   # bigger push = longer lines
+    nudge_y = ifelse(data$neglog10FDR < 5, 1, -0.5),
+    size = 3,
+    hjust = 0,
+    vjust = 0.5,
+    max.overlaps = Inf,
+    direction = "both",
+    min.segment.length = 0,                    # always draw segment
+    seed = 123,                                # reproducible layout
+    show.legend = FALSE
+  )
+print(p_volcano)
+ggsave(file.path(volcano_dir, "HetC32vsHet18_volcano_labeled_nc.pdf"), plot = p_volcano,width = 4.5, height = 4)
+
+tab12$FlyBaseID <- rownames(tab12)
+tab12 <- tab12[, c("FlyBaseID", names(tab12)[-which(names(tab12) == "FlyBaseID")])]
+write.table(tab12, file = file.path(dge_dir, "HetC32vsHet18_All_nc.txt"), sep = "\t", quote = FALSE, row.names = FALSE)
+
+Het_32_enriched <- tab12[tab12$regulation == "Upregulated", ]
+write.table(Het_32_enriched, file = file.path(dge_dir, "HetC32vsHet18_Up_nc.txt"), sep = "\t", quote = FALSE, row.names = FALSE)
+
+# Filter Stage 3 enriched genes
+Het_18_enriched <- tab12[tab12$regulation == "Downregulated", ]
+write.table(Het_18_enriched, file = file.path(dge_dir, "HetC32vsHet18_Dn_nc.txt"), sep = "\t", quote = FALSE, row.names = FALSE)
+
+# Exact tested gene universe for PANGEA; separate from significant gene lists.
+writeLines(tab12$FlyBaseID, file.path(dge_dir, "HetC32vsHet18_background.txt"))
+```
+
+## HetA32vsHet18
+
+```{r HetA32vsHet18}
+counts <- count_files_for("HetA32vsHet18")
+dge <- readDGE(counts, header=FALSE)
+MetaTags <- grep("^__", rownames(dge))
+dge = dge[-MetaTags,]
+dim(dge)
+group <- as.factor(rep(c("Het_T18", "Het_T32"), c(6,6)))
+dge$samples$group <- group
+keep <- rowSums(cpm(dge) > 1) >= 2
+dge <- dge[keep, ]
+dim(dge)
+#Perform TMM normalization
+TMM = calcNormFactors(dge, method="TMM")
+par(mfrow=c(1,2))
+plotMDS(TMM, col = rep(c('red', 'orange'), each = 6), cex=0.6)
+title(main="Sample groups")
+plotMDS(TMM, labels=group, col = rep(c('red', 'orange'), each = 6), cex=0.6)
+title(main="Sample groups")
+#Make design matrix for the regression (no intercept!).
+design <- model.matrix(~0+group)
+colnames(design) <- gsub("group", "", colnames(design))
+rownames(design) <- colnames(TMM)
+design
+#Fit regression and perform hypothesis tests.
+TMM <- estimateDisp(TMM, design, robust=TRUE)
+TMM$common.dispersion
+plotBCV(TMM)
+#Fit genewise glms
+fit <- glmFit(TMM, design)
+# Test the contrast in the order of the original design matrix.
+lrt12<- glmLRT(fit, contrast=c(-1,1))
+topTags(lrt12)
+summary(decideTests(lrt12))
+plotMD(lrt12)
+abline(h=c(-1, 1), col="cyan")
+de12 <- decideTests(lrt12)
+tab12 <- topTags(lrt12, n=Inf, sort="none")$table
+UpGenes12 <- tab12[de12 == 1,]
+DownGenes12 <- tab12[de12 == -1,]
+
+
+
+
+
+
+
+
+
+    tab12$symbol <- mapIds(org.Dm.eg.db, 
+                            keys=row.names(tab12), 
+                            column="SYMBOL", 
+                            keytype="FLYBASE",
+                            multiVals="first")
+
+# Define colors for upregulated (red), downregulated (green), and not significant (gray) genes
+up_color <- "#d95f02"
+down_color <- "#1b9e77"
+not_sig_color <- "gray"
+# Create a column indicating whether each gene is upregulated, downregulated, or not significantly differentially expressed
+tab12$regulation <- ifelse(tab12$logFC > 0 & tab12$FDR < 0.05, "Upregulated",
+                      ifelse(tab12$logFC < 0 & tab12$FDR < 0.05, "Downregulated", "Not significant"))
+
+# Convert the regulation column to a factor with levels ordered as "upregulated", "downregulated", and "not significant"
+tab12$regulation <- factor(tab12$regulation, levels = c("Upregulated", "Downregulated", "Not significant"))
+
+tab12$neglog10PValue <- -log10(tab12$PValue)
+tab12$neglog10PValue[tab12$neglog10PValue > 10] <- 10
+tab12$neglog10FDR <- -log10(tab12$FDR)
+tab12$neglog10FDR[tab12$neglog10FDR > 10] <- 10
+tab12$FlyBaseID <- rownames(tab12)
+highlighted <- c("FBgn0001229","FBgn0001224","FBgn0001227","FBgn0001233","FBgn0001225","FBgn0039689","FBgn0026418","FBgn0011296","FBgn0050156","FBgn0039689","FBgn0265998","FBgn0027548","FBgn0261790","FBgn0034402","FBgn0041721")
+data = subset(tab12, FlyBaseID %in% highlighted & regulation != "Not significant")
+
+Up <- tab12 %>%
+  filter(regulation == "Upregulated") %>%
+  arrange(desc(logFC))
+Dn <- tab12 %>%
+  filter(regulation == "Downregulated") %>%
+  arrange(logFC)
+NS <- tab12 %>% filter(regulation == "Not significant")
+n_increased <- nrow(Up)
+n_decreased <- nrow(Dn)
+n_NS <- nrow(NS)
+
+# Generate volcano plot with different colors for upregulated, downregulated, and not significant genes
+
+# Generate volcano plot with different colors for upregulated, downregulated, and not significant genes
+p_volcano <- ggplot(tab12, aes(x = logFC, y = neglog10FDR, color = regulation)) +
+ geom_point(size = ifelse(tab12$regulation != "Not significant", 0.5, 0.3)) +
+  scale_x_continuous(breaks = seq(floor(min(tab12$logFC)), ceiling(max(tab12$logFC)), 2))+
+  scale_color_manual(values = c(up_color, down_color, not_sig_color), 
+                    labels = c(
+      bquote( "Upregulated" ~ "(n =" ~ .(n_increased) * ")"),
+      bquote( "Downregulated" ~ "(n =" ~ .(n_decreased) * ")"),
+      bquote( "Not Significant" ~ "(n =" ~ .(n_NS) * ")"))) +
+   geom_hline(yintercept = -log10(0.05), linetype = "dotted", color = "grey") +
+  labs(title = expression(italic("cofilin")^"+/-" ~ "acute 32" * degree * "C"), x = expression(~log[2]("Fold change")), y = expression(~-log[10]("P adj")))+
+  theme_bw() +
+  theme(axis.text.y = element_text(size =12, face = "plain", color = "black", angle = 0, vjust = 0.5),
+        axis.text.x = element_text(size = 12, face = "plain", color = "black", angle = 0, vjust = 0.5),
+        axis.title = element_text(size = 12, face = "plain"),
+        axis.title.x = element_text(hjust = 0.5),
+        plot.title = element_text(size = 12, face = "bold", color = "black", hjust =0.5),
+        legend.title = element_blank(),
+        legend.position = c(0.18, 0.06),
+    legend.direction = "vertical", 
+    legend.background = element_blank(),
+    legend.key = element_rect(color = "black", linewidth = 0.25, linetype = "solid"),
+    legend.text = element_text(size = 7),
+    legend.key.size = unit(0.20, "cm"), 
+    legend.key.height = unit(0.25, "cm"))+
+  geom_label_repel(
+    data = data,
+    aes(label = symbol),
+    segment.color = "black",
+    box.padding = 0.05,
+    label.padding = 0.05,
+    point.padding = 1e-06,
+    max.iter = 100000,
+    nudge_x = ifelse(data$logFC < 0, -3, 2),   # bigger push = longer lines
+    nudge_y = ifelse(data$neglog10FDR < 5, 1, -0.5),
+    size = 3,
+    hjust = 0,
+    vjust = 0.5,
+    max.overlaps = Inf,
+    direction = "both",
+    min.segment.length = 0,                    # always draw segment
+    seed = 123,                                # reproducible layout
+    show.legend = FALSE
+  )
+
+print(p_volcano)
+ggsave(file.path(volcano_dir, "HetA32vsHet18_volcano_labeled.nc.pdf"), plot = p_volcano, width = 4.5, height = 4)
+
+tab12$FlyBaseID <- rownames(tab12)
+tab12 <- tab12[, c("FlyBaseID", names(tab12)[-which(names(tab12) == "FlyBaseID")])]
+write.table(tab12, file = file.path(dge_dir, "HetA32vsHet18_All_nc.txt"), sep = "\t", quote = FALSE, row.names = FALSE)
+
+Het_T32_enriched <- tab12[tab12$regulation == "Upregulated", ]
+write.table(Het_T32_enriched, file = file.path(dge_dir, "HetA32vsHet18_Up_nc.txt"), sep = "\t", quote = FALSE, row.names = FALSE)
+
+# Filter Stage 3 enriched genes
+Het_T18_enriched <- tab12[tab12$regulation == "Downregulated", ]
+write.table(Het_T18_enriched, file = file.path(dge_dir, "HetA32vsHet18_Dn_nc.txt"), sep = "\t", quote = FALSE, row.names = FALSE)
+# Exact tested gene universe for PANGEA; separate from significant gene lists.
+writeLines(tab12$FlyBaseID, file.path(dge_dir, "HetA32vsHet18_background.txt"))
+```
+
+## Het18vsWT18
+
+```{r Het18vsWT18}
+counts <- count_files_for("Het18vsWT18")
+dge <- readDGE(counts, header=FALSE)
+MetaTags <- grep("^__", rownames(dge))
+dge = dge[-MetaTags,]
+dim(dge)
+group <- as.factor(rep(c("WT_18", "Het_18"), c(6,6)))
+dge$samples$group <- group
+keep <- rowSums(cpm(dge) > 1) >= 2
+dge <- dge[keep, ]
+dim(dge)
+#Perform TMM normalization
+TMM = calcNormFactors(dge, method="TMM")
+par(mfrow=c(1,2))
+plotMDS(TMM, col = rep(c('red', 'orange'), each = 6), cex=0.6)
+title(main="Sample groups")
+plotMDS(TMM, labels=group, col = rep(c('red', 'orange'), each = 6), cex=0.6)
+title(main="Sample groups")
+#Make design matrix for the regression (no intercept!).
+design <- model.matrix(~0+group)
+colnames(design) <- gsub("group", "", colnames(design))
+rownames(design) <- colnames(TMM)
+design
+#Fit regression and perform hypothesis tests.
+TMM <- estimateDisp(TMM, design, robust=TRUE)
+TMM$common.dispersion
+plotBCV(TMM)
+#Fit genewise glms
+fit <- glmFit(TMM, design)
+# Test the contrast in the order of the original design matrix.
+# Factor levels are Het_18, WT_18; +1/-1 is Het minus WT.
+stopifnot(identical(colnames(design), c("Het_18", "WT_18")))
+lrt12<- glmLRT(fit, contrast=c(1,-1))
+topTags(lrt12)
+summary(decideTests(lrt12))
+plotMD(lrt12)
+abline(h=c(-1, 1), col="cyan")
+de12 <- decideTests(lrt12)
+tab12 <- topTags(lrt12, n=Inf, sort="none")$table
+UpGenes12 <- tab12[de12 == 1,]
+DownGenes12 <- tab12[de12 == -1,]
+
+
+
+
+
+
+
+
+
+    tab12$symbol <- mapIds(org.Dm.eg.db, 
+                            keys=row.names(tab12), 
+                            column="SYMBOL", 
+                            keytype="FLYBASE",
+                            multiVals="first")
+
+# Define colors for upregulated (red), downregulated (green), and not significant (gray) genes
+up_color <- "#d95f02"
+down_color <- "#1b9e77"
+not_sig_color <- "gray"
+# Create a column indicating whether each gene is upregulated, downregulated, or not significantly differentially expressed
+tab12$regulation <- ifelse(tab12$logFC > 0 & tab12$FDR < 0.05, "Upregulated",
+                      ifelse(tab12$logFC < 0 & tab12$FDR < 0.05, "Downregulated", "Not significant"))
+
+# Convert the regulation column to a factor with levels ordered as "upregulated", "downregulated", and "not significant"
+tab12$regulation <- factor(tab12$regulation, levels = c("Upregulated", "Downregulated", "Not significant"))
+
+tab12$neglog10PValue <- -log10(tab12$PValue)
+tab12$neglog10PValue[tab12$neglog10PValue > 10] <- 10
+tab12$neglog10FDR <- -log10(tab12$FDR)
+tab12$neglog10FDR[tab12$neglog10FDR > 10] <- 10
+tab12$FlyBaseID <- rownames(tab12)
+highlighted <- c("FBgn0013275","FBgn0013278","FBgn0013276","FBgn0001230","FBgn0051354","FBgn0013279","FBgn0001225","FBgn0001217","FBgn0001224","FBgn0001233","FBgn0005411","FBgn0261789","FBgn0261791","FBgn0037707","FBgn0022224","FBgn0266917","FBgn0033378","FBgn0039558","FBgn0035838","FBgn0025571","FBgn0036314","FBgn0040235","FBgn0000377","FBgn0036733","FBgn0285954","FBgn0015331")
+
+data = subset(tab12, FlyBaseID %in% highlighted & regulation != "Not significant")
+
+Up <- tab12 %>%
+  filter(regulation == "Upregulated") %>%
+  arrange(desc(logFC))
+Dn <- tab12 %>%
+  filter(regulation == "Downregulated") %>%
+  arrange(logFC)
+NS <- tab12 %>% filter(regulation == "Not significant")
+n_increased <- nrow(Up)
+n_decreased <- nrow(Dn)
+n_NS <- nrow(NS)
+
+# Generate volcano plot with different colors for upregulated, downregulated, and not significant genes
+
+# Generate volcano plot with different colors for upregulated, downregulated, and not significant genes
+p_volcano <- ggplot(tab12, aes(x = logFC, y = neglog10FDR, color = regulation)) +
+ geom_point(size = ifelse(tab12$regulation != "Not significant", 0.5, 0.3)) +
+  scale_x_continuous(breaks = seq(floor(min(tab12$logFC)), ceiling(max(tab12$logFC)), 2))+
+  scale_color_manual(values = c(up_color, down_color, not_sig_color), 
+                    labels = c(
+      bquote( "Upregulated" ~ "(n =" ~ .(n_increased) * ")"),
+      bquote( "Downregulated" ~ "(n =" ~ .(n_decreased) * ")"),
+      bquote( "Not Significant" ~ "(n =" ~ .(n_NS) * ")"))) +
+   geom_hline(yintercept = -log10(0.05), linetype = "dotted", color = "grey") +
+  labs(title = expression(italic("cofilin")^"+/-" ~ "vs WT, 18" * degree * "C"), x = expression(~log[2]("Fold change")), y = expression(~-log[10]("P adj")))+
+  theme_bw() +
+  theme(axis.text.y = element_text(size =12, face = "plain", color = "black", angle = 0, vjust = 0.5),
+        axis.text.x = element_text(size = 12, face = "plain", color = "black", angle = 0, vjust = 0.5),
+        axis.title = element_text(size = 12, face = "plain"),
+        axis.title.x = element_text(hjust = 0.5),
+        plot.title = element_text(size = 12, face = "bold", color = "black", hjust =0.5),
+        legend.title = element_blank(),
+        legend.position = c(0.18, 0.06),
+    legend.direction = "vertical", 
+    legend.background = element_blank(),
+    legend.key = element_rect(color = "black", linewidth = 0.25, linetype = "solid"),
+    legend.text = element_text(size = 7),
+    legend.key.size = unit(0.20, "cm"), 
+    legend.key.height = unit(0.25, "cm"))+
+  geom_label_repel(
+    data = data,
+    aes(label = symbol),
+    segment.color = "black",
+    box.padding = 0.05,
+    label.padding = 0.05,
+    point.padding = 1e-06,
+    max.iter = 100000,
+    nudge_x = ifelse(data$logFC < 0, -5, 2),   # bigger push = longer lines
+    nudge_y = ifelse(data$neglog10FDR < 5, 2, -0.5),
+    size = 3,
+    hjust = 0,
+    vjust = 0.5,
+    max.overlaps = Inf,
+    direction = "both",
+    min.segment.length = 0,                    # always draw segment
+    seed = 123,                                # reproducible layout
+    show.legend = FALSE
+  )
+
+
+print(p_volcano)
+ggsave(file.path(volcano_dir, "Het18vsWT18_volcano_labeled_nc.pdf"), plot = p_volcano, width = 4.5, height = 4)
+
+tab12$FlyBaseID <- rownames(tab12)
+tab12 <- tab12[, c("FlyBaseID", names(tab12)[-which(names(tab12) == "FlyBaseID")])]
+write.table(tab12, file = file.path(dge_dir, "Het18vsWT18_All_nc.txt"), sep = "\t", quote = FALSE, row.names = FALSE)
+
+Het_18_enriched <- tab12[tab12$regulation == "Upregulated", ]
+write.table(Het_18_enriched, file = file.path(dge_dir, "Het18vsWT18_Up_nc.txt"), sep = "\t", quote = FALSE, row.names = FALSE)
+
+# Filter Stage 3 enriched genes
+WT_18_enriched <- tab12[tab12$regulation == "Downregulated", ]
+write.table(WT_18_enriched, file = file.path(dge_dir, "Het18vsWT18_Dn_nc.txt"), sep = "\t", quote = FALSE, row.names = FALSE)
+# Exact tested gene universe for PANGEA; separate from significant gene lists.
+writeLines(tab12$FlyBaseID, file.path(dge_dir, "Het18vsWT18_background.txt"))
+```
+
+## HetC32vsWTC32
+
+```{r HetC32vsWTC32}
+counts <- count_files_for("HetC32vsWTC32")
+dge <- readDGE(counts,  header=FALSE)
+MetaTags <- grep("^__", rownames(dge))
+dge = dge[-MetaTags,]
+dim(dge)
+group <- rep(c("WT_C32", "Het_C32"), c(5,6))
+group <- factor(group, levels = c("WT_C32", "Het_C32"))
+dge$samples$group <- group
+keep <- rowSums(cpm(dge) > 1) >= 2
+dge <- dge[keep, ]
+dim(dge)
+#Perform TMM normalization
+TMM = calcNormFactors(dge, method="TMM")
+par(mfrow=c(1,2))
+plotMDS(TMM, col = rep(c('red', 'orange'), times = c(5, 6)), cex=0.6)
+title(main="Sample groups")
+plotMDS(TMM, labels=group, col = rep(c('red', 'orange'), times = c(5, 6)), cex=0.6)
+title(main="Sample groups")
+#Make design matrix for the regression (no intercept!).
+design <- model.matrix(~0+group)
+colnames(design) <- gsub("group", "", colnames(design))
+rownames(design) <- colnames(TMM)
+design
+#Fit regression and perform hypothesis tests.
+TMM <- estimateDisp(TMM, design, robust=TRUE)
+TMM$common.dispersion
+plotBCV(TMM)
+#Fit genewise glms
+fit <- glmFit(TMM, design)
+# Test the contrast in the order of the original design matrix.
+lrt12<- glmLRT(fit, contrast=c(-1,1))
+topTags(lrt12)
+summary(decideTests(lrt12))
+plotMD(lrt12)
+abline(h=c(-1, 1), col="cyan")
+de12 <- decideTests(lrt12)
+tab12 <- topTags(lrt12, n=Inf, sort="none")$table
+UpGenes12 <- tab12[de12 == 1,]
+DownGenes12 <- tab12[de12 == -1,]
+
+
+
+
+
+
+
+
+
+    tab12$symbol <- mapIds(org.Dm.eg.db, 
+                            keys=row.names(tab12), 
+                            column="SYMBOL", 
+                            keytype="FLYBASE",
+                            multiVals="first")
+
+# Define colors for upregulated (red), downregulated (green), and not significant (gray) genes
+up_color <- "#d95f02"
+down_color <- "#1b9e77"
+not_sig_color <- "gray"
+# Create a column indicating whether each gene is upregulated, downregulated, or not significantly differentially expressed
+tab12$regulation <- ifelse(tab12$logFC > 0 & tab12$FDR < 0.05, "Upregulated",
+                      ifelse(tab12$logFC < 0 & tab12$FDR < 0.05, "Downregulated", "Not significant"))
+
+# Convert the regulation column to a factor with levels ordered as "upregulated", "downregulated", and "not significant"
+tab12$regulation <- factor(tab12$regulation, levels = c("Upregulated", "Downregulated", "Not significant"))
+
+tab12$neglog10PValue <- -log10(tab12$PValue)
+tab12$neglog10PValue[tab12$neglog10PValue > 10] <- 10
+tab12$neglog10FDR <- -log10(tab12$FDR)
+tab12$neglog10FDR[tab12$neglog10FDR > 10] <- 10
+tab12$FlyBaseID <- rownames(tab12)
+highlighted <- c("FBgn0001217","FBgn0013279","FBgn0013278","FBgn0013275","FBgn0013276","FBgn0051354","FBgn0001230","FBgn0001233","FBgn0001224","FBgn0041721","FBgn0003920","FBgn0023506","FBgn0261790","FBgn0035271","FBgn0004183","FBgn0031022","FBgn0083987")
+
+data = subset(tab12, FlyBaseID %in% highlighted & regulation != "Not significant")
+
+Up <- tab12 %>%
+  filter(regulation == "Upregulated") %>%
+  arrange(desc(logFC))
+Dn <- tab12 %>%
+  filter(regulation == "Downregulated") %>%
+  arrange(logFC)
+NS <- tab12 %>% filter(regulation == "Not significant")
+n_increased <- nrow(Up)
+n_decreased <- nrow(Dn)
+n_NS <- nrow(NS)
+
+# Generate volcano plot with different colors for upregulated, downregulated, and not significant genes
+
+# Generate volcano plot with different colors for upregulated, downregulated, and not significant genes
+p_volcano <- ggplot(tab12, aes(x = logFC, y = neglog10FDR, color = regulation)) +
+ geom_point(size = ifelse(tab12$regulation != "Not significant", 0.5, 0.3)) +
+  scale_x_continuous(breaks = seq(floor(min(tab12$logFC)), ceiling(max(tab12$logFC)), 2))+
+  scale_color_manual(values = c(up_color, down_color, not_sig_color), 
+                    labels = c(
+      bquote( "Upregulated" ~ "(n =" ~ .(n_increased) * ")"),
+      bquote( "Downregulated" ~ "(n =" ~ .(n_decreased) * ")"),
+      bquote( "Not Significant" ~ "(n =" ~ .(n_NS) * ")"))) +
+   geom_hline(yintercept = -log10(0.05), linetype = "dotted", color = "grey") +
+  labs(title = expression(italic("cofilin")^"+/-" ~ "vs WT, chronic 32" * degree * "C"), x = expression(~log[2]("Fold change")), y = expression(~-log[10]("P adj")))+
+  theme_bw() +
+  theme(axis.text.y = element_text(size =12, face = "plain", color = "black", angle = 0, vjust = 0.5),
+        axis.text.x = element_text(size = 12, face = "plain", color = "black", angle = 0, vjust = 0.5),
+        axis.title = element_text(size = 12, face = "plain"),
+        axis.title.x = element_text(hjust = 0.5),
+        plot.title = element_text(size = 12, face = "bold", color = "black", hjust =0.5),
+        legend.title = element_blank(),
+        legend.position = c(0.18, 0.06),
+    legend.direction = "vertical", 
+    legend.background = element_blank(),
+    legend.key = element_rect(color = "black", linewidth = 0.25, linetype = "solid"),
+    legend.text = element_text(size = 7),
+    legend.key.size = unit(0.20, "cm"), 
+    legend.key.height = unit(0.25, "cm"))+
+  geom_label_repel(
+    data = data,
+    aes(label = symbol),
+    segment.color = "black",
+    box.padding = 0.05,
+    label.padding = 0.05,
+    point.padding = 1e-06,
+    max.iter = 100000,
+    nudge_x = ifelse(data$logFC < 0, -4, 2),   # bigger push = longer lines
+    nudge_y = ifelse(data$neglog10FDR < 5, 1, -0.5),
+    size = 3,
+    hjust = 0,
+    vjust = 0.5,
+    max.overlaps = Inf,
+    direction = "both",
+    min.segment.length = 0,                    # always draw segment
+    seed = 123,                                # reproducible layout
+    show.legend = FALSE
+  )
+
+print(p_volcano)
+ggsave(file.path(volcano_dir, "HetC32vsWTC32_volcano_labeled_nc.pdf"), plot = p_volcano, width = 4.5, height = 4)
+
+tab12$FlyBaseID <- rownames(tab12)
+tab12 <- tab12[, c("FlyBaseID", names(tab12)[-which(names(tab12) == "FlyBaseID")])]
+write.table(tab12, file = file.path(dge_dir, "HetC32vsWTC32_All_nc.txt"), sep = "\t", quote = FALSE, row.names = FALSE)
+
+Het_C32_enriched <- tab12[tab12$regulation == "Upregulated", ]
+write.table(Het_C32_enriched, file = file.path(dge_dir, "HetC32vsWTC32_Up_nc.txt"), sep = "\t", quote = FALSE, row.names = FALSE)
+
+# Filter Stage 3 enriched genes
+WT_C32_enriched <- tab12[tab12$regulation == "Downregulated", ]
+write.table(WT_C32_enriched, file = file.path(dge_dir, "HetC32vsWTC32_Dn_nc.txt"), sep = "\t", quote = FALSE, row.names = FALSE)
+# Exact tested gene universe for PANGEA; separate from significant gene lists.
+writeLines(tab12$FlyBaseID, file.path(dge_dir, "HetC32vsWTC32_background.txt"))
+```
+
+## HetA32vsWTA32
+
+```{r HetA32vsWTA32}
+counts <- count_files_for("HetA32vsWTA32")
+dge <- readDGE(counts,  header=FALSE)
+MetaTags <- grep("^__", rownames(dge))
+dge = dge[-MetaTags,]
+dim(dge)
+group <- rep(c("WT_A32", "Het_A32"), c(6,6))
+group <- factor(group, levels = c("WT_A32", "Het_A32"))
+dge$samples$group <- group
+keep <- rowSums(cpm(dge) > 1) >= 2
+dge <- dge[keep, ]
+dim(dge)
+#Perform TMM normalization
+TMM = calcNormFactors(dge, method="TMM")
+par(mfrow=c(1,2))
+plotMDS(TMM, col = rep(c('red', 'orange'), each = 6), cex=0.6)
+title(main="Sample groups")
+plotMDS(TMM, labels=group, col = rep(c('red', 'orange'), each = 6), cex=0.6)
+title(main="Sample groups")
+#Make design matrix for the regression (no intercept!).
+design <- model.matrix(~0+group)
+colnames(design) <- gsub("group", "", colnames(design))
+rownames(design) <- colnames(TMM)
+design
+#Fit regression and perform hypothesis tests.
+TMM <- estimateDisp(TMM, design, robust=TRUE)
+TMM$common.dispersion
+plotBCV(TMM)
+#Fit genewise glms
+fit <- glmFit(TMM, design)
+# Test the contrast in the order of the original design matrix.
+lrt12<- glmLRT(fit, contrast=c(-1,1))
+topTags(lrt12)
+summary(decideTests(lrt12))
+plotMD(lrt12)
+abline(h=c(-1, 1), col="cyan")
+de12 <- decideTests(lrt12)
+tab12 <- topTags(lrt12, n=Inf, sort="none")$table
+UpGenes12 <- tab12[de12 == 1,]
+DownGenes12 <- tab12[de12 == -1,]
+
+
+
+
+
+
+
+
+
+    tab12$symbol <- mapIds(org.Dm.eg.db, 
+                            keys=row.names(tab12), 
+                            column="SYMBOL", 
+                            keytype="FLYBASE",
+                            multiVals="first")
+
+# Define colors for upregulated (red), downregulated (green), and not significant (gray) genes
+up_color <- "#d95f02"
+down_color <- "#1b9e77"
+not_sig_color <- "gray"
+# Create a column indicating whether each gene is upregulated, downregulated, or not significantly differentially expressed
+tab12$regulation <- ifelse(tab12$logFC > 0 & tab12$FDR < 0.05, "Upregulated",
+                      ifelse(tab12$logFC < 0 & tab12$FDR < 0.05, "Downregulated", "Not significant"))
+
+# Convert the regulation column to a factor with levels ordered as "upregulated", "downregulated", and "not significant"
+tab12$regulation <- factor(tab12$regulation, levels = c("Upregulated", "Downregulated", "Not significant"))
+
+tab12$neglog10PValue <- -log10(tab12$PValue)
+tab12$neglog10PValue[tab12$neglog10PValue > 10] <- 10
+tab12$neglog10FDR <- -log10(tab12$FDR)
+tab12$neglog10FDR[tab12$neglog10FDR > 10] <- 10
+tab12$FlyBaseID <- rownames(tab12)
+highlighted <- c("FBgn0001224","FBgn0001227","FBgn0001229","FBgn0001233","FBgn0001220","FBgn0026418","FBgn0001217","FBgn0011296","FBgn0002174","FBgn0039689","FBgn0023216","FBgn0038772","FBgn0041721","FBgn0003920","FBgn0083987","FBgn0028474","FBgn0031062","FBgn0033450","FBgn0003742","FBgn0035692","FBgn0086683","FBgn0023506","FBgn0005649","FBgn0011224")
+
+data = subset(tab12, FlyBaseID %in% highlighted & regulation != "Not significant")
+
+Up <- tab12 %>%
+  filter(regulation == "Upregulated") %>%
+  arrange(desc(logFC))
+Dn <- tab12 %>%
+  filter(regulation == "Downregulated") %>%
+  arrange(logFC)
+NS <- tab12 %>% filter(regulation == "Not significant")
+n_increased <- nrow(Up)
+n_decreased <- nrow(Dn)
+n_NS <- nrow(NS)
+
+# Generate volcano plot with different colors for upregulated, downregulated, and not significant genes
+
+# Generate volcano plot with different colors for upregulated, downregulated, and not significant genes
+p_volcano <- ggplot(tab12, aes(x = logFC, y = neglog10FDR, color = regulation)) +
+ geom_point(size = ifelse(tab12$regulation != "Not significant", 0.5, 0.3)) +
+  scale_x_continuous(breaks = seq(floor(min(tab12$logFC)), ceiling(max(tab12$logFC)), 2))+
+  scale_color_manual(values = c(up_color, down_color, not_sig_color), 
+                    labels = c(
+      bquote( "Upregulated" ~ "(n =" ~ .(n_increased) * ")"),
+      bquote( "Downregulated" ~ "(n =" ~ .(n_decreased) * ")"),
+      bquote( "Not Significant" ~ "(n =" ~ .(n_NS) * ")"))) +
+   geom_hline(yintercept = -log10(0.05), linetype = "dotted", color = "grey") +
+  labs(title = expression(italic("cofilin")^"+/-" ~ "vs WT, acute 32" * degree * "C"), x = expression(~log[2]("Fold change")), y = expression(~-log[10]("P adj")))+
+  theme_bw() +
+  theme(axis.text.y = element_text(size =12, face = "plain", color = "black", angle = 0, vjust = 0.5),
+        axis.text.x = element_text(size = 12, face = "plain", color = "black", angle = 0, vjust = 0.5),
+        axis.title = element_text(size = 12, face = "plain"),
+        axis.title.x = element_text(hjust = 0.5),
+        plot.title = element_text(size = 12, face = "bold", color = "black", hjust =0.5),
+        legend.title = element_blank(),
+        legend.position = c(0.18, 0.06),
+    legend.direction = "vertical", 
+    legend.background = element_blank(),
+    legend.key = element_rect(color = "black", linewidth = 0.25, linetype = "solid"),
+    legend.text = element_text(size = 7),
+    legend.key.size = unit(0.20, "cm"), 
+    legend.key.height = unit(0.25, "cm"))+
+  geom_label_repel(
+    data = data,
+    aes(label = symbol),
+    segment.color = "black",
+    box.padding = 0.05,
+    label.padding = 0.05,
+    point.padding = 1e-06,
+    max.iter = 100000,
+    nudge_x = ifelse(data$logFC < 0, -5, 3),   # bigger push = longer lines
+    nudge_y = ifelse(data$neglog10FDR < 5, 1, -0.5),
+    size = 3,
+    hjust = 0,
+    vjust = 0.5,
+    max.overlaps = Inf,
+    direction = "both",
+    min.segment.length = 0,                    # always draw segment
+    seed = 123,                                # reproducible layout
+    show.legend = FALSE
+  )
+print(p_volcano)
+ggsave(file.path(volcano_dir, "HetA32vsWTA32_volcano_labeled_nc.pdf"), plot = p_volcano, width = 4.5, height = 4)
+
+tab12$FlyBaseID <- rownames(tab12)
+tab12 <- tab12[, c("FlyBaseID", names(tab12)[-which(names(tab12) == "FlyBaseID")])]
+write.table(tab12, file = file.path(dge_dir, "HetA32vsWTA32_All_nc.txt"), sep = "\t", quote = FALSE, row.names = FALSE)
+
+Het_A32_enriched <- tab12[tab12$regulation == "Upregulated", ]
+write.table(Het_A32_enriched, file = file.path(dge_dir, "HetA32vsWTA32_Up_nc.txt"), sep = "\t", quote = FALSE, row.names = FALSE)
+
+# Filter Stage 3 enriched genes
+WT_A32_enriched <- tab12[tab12$regulation == "Downregulated", ]
+write.table(WT_A32_enriched, file = file.path(dge_dir, "HetA32vsWTA32_Dn_nc.txt"), sep = "\t", quote = FALSE, row.names = FALSE)
+# Exact tested gene universe for PANGEA; separate from significant gene lists.
+writeLines(tab12$FlyBaseID, file.path(dge_dir, "HetA32vsWTA32_background.txt"))
+```
+
+```{r session-info}
+capture.output(sessionInfo(), file = file.path(dge_dir, "sessionInfo.txt"))
+sessionInfo()
+```
