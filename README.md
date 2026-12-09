@@ -1,8 +1,12 @@
 # Cofilin dosage and heat stress in Drosophila embryos: RNA-seq analysis workflow
 
-Computational RNA-seq analysis accompanying *Reducing Cofilin
-dosage promotes stress adaptation and thermotolerance in
-Drosophila melanogaster embryos* (Biel et al.).
+Computational RNA-seq analysis accompanying the manuscript
+*Reducing Cofilin dosage promotes stress adaptation and
+thermotolerance in Drosophila melanogaster embryos*.
+
+**Manuscript authors:** Natalie Biel, Subhashis Natua,
+Faizan Rashid, Divisha Biswas, Ting-Yu Wang, Tsui-Fen Chou,
+Auinash Kalsotra, and Anna Marie Sokac.
 
 [Associated manuscript — bioRxiv preprint, Version 3](https://www.biorxiv.org/content/10.1101/2025.01.02.631102v3.full).
 
