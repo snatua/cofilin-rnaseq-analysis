@@ -1,4 +1,12 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 The Board of Trustees of the University of Illinois.
+# All Rights Reserved.
+#
+# SPDX-License-Identifier: MIT
+#
+# Licensed under the MIT License.
+# See the LICENSE file for permissions and limitations.
+
 """Independent input/reference consistency checks; no edgeR model fitting."""
 import csv
 import math

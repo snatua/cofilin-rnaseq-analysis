@@ -91,3 +91,10 @@ Version 1.0.0
 
 DOI: [10.5281/zenodo.24990082](https://doi.org/10.5281/zenodo.24990082)
 
+## License
+
+The original analysis code in this repository is licensed under the
+[MIT License](LICENSE).
+
+Copyright (c) 2026 The Board of Trustees of the University of Illinois.
+All Rights Reserved.

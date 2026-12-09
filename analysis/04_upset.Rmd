@@ -2,6 +2,16 @@
 title: "UpSet plots"
 output: html_notebook
 ---
+<!--
+Copyright (c) 2026 The Board of Trustees of the University of Illinois.
+All Rights Reserved.
+
+SPDX-License-Identifier: MIT
+
+Licensed under the MIT License.
+See the LICENSE file for permissions and limitations.
+-->
+
 
 Original Chronic and Acute 32°C sets, intersection order, colors and plot dimensions are retained.
 

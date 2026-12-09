@@ -1,3 +1,11 @@
+# Copyright (c) 2026 The Board of Trustees of the University of Illinois.
+# All Rights Reserved.
+#
+# SPDX-License-Identifier: MIT
+#
+# Licensed under the MIT License.
+# See the LICENSE file for permissions and limitations.
+
 # Shared path and exact sample-order helpers. No statistical operations here.
 count_dir <- Sys.getenv("COFILIN_COUNT_DIR", unset = file.path(root, "data", "counts_reverse"))
 count_dir <- normalizePath(count_dir, mustWork = FALSE)

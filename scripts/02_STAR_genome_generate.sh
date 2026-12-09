@@ -1,4 +1,12 @@
 #!/usr/bin/env bash
+# Copyright (c) 2026 The Board of Trustees of the University of Illinois.
+# All Rights Reserved.
+#
+# SPDX-License-Identifier: MIT
+#
+# Licensed under the MIT License.
+# See the LICENSE file for permissions and limitations.
+
 set -euo pipefail
 source "$(dirname -- "${BASH_SOURCE[0]}")/common.sh"
 # Exact supplied genomeGenerate parameters. Original index builder: STAR 2.7.10b_alpha_220111.

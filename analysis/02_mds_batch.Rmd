@@ -2,6 +2,16 @@
 title: "Multidimensional scaling and sequencing-run assessment"
 output: html_notebook
 ---
+<!--
+Copyright (c) 2026 The Board of Trustees of the University of Illinois.
+All Rights Reserved.
+
+SPDX-License-Identifier: MIT
+
+Licensed under the MIT License.
+See the LICENSE file for permissions and limitations.
+-->
+
 
 The original 39-sample overview, 16-sample 18°C batch comparison with four Ore-R controls, and 12-sample comparison without Ore-R. The original MDS filtering, normalization and plotting choices are retained.
 

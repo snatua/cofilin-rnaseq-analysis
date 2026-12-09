@@ -1,3 +1,11 @@
+# Copyright (c) 2026 The Board of Trustees of the University of Illinois.
+# All Rights Reserved.
+#
+# SPDX-License-Identifier: MIT
+#
+# Licensed under the MIT License.
+# See the LICENSE file for permissions and limitations.
+
 # Run from repository root: Rscript scripts/06_render_analysis.R
 root <- normalizePath(getwd(), mustWork = TRUE)
 stopifnot(file.exists(file.path(root, "metadata", "samples.tsv")))
