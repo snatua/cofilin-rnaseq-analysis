@@ -1,17 +1,32 @@
-# Proposed software attribution; confirm with coauthors before release.
 cff-version: 1.2.0
-message: "If you use this analysis code, please cite the versioned software archive and accompanying article."
-title: "Cofilin RNA-seq analysis"
+message: "If you use this analysis code, please cite the versioned software archive and the accompanying research article."
+title: "Cofilin dosage and heat stress in Drosophila embryos: RNA-seq analysis workflow"
 type: software
 authors:
   - family-names: Natua
     given-names: Subhashis
+    affiliation: "University of Illinois Urbana-Champaign"
     orcid: "https://orcid.org/0000-0003-3973-2842"
+
+  - family-names: Kalsotra
+    given-names: Auinash
+    affiliation: "University of Illinois Urbana-Champaign"
+    orcid: "https://orcid.org/0000-0002-1011-0006"
+
+  - family-names: Sokac
+    given-names: Anna Marie
+    affiliation: "University of Illinois Urbana-Champaign"
+    orcid: "https://orcid.org/0000-0001-7803-3062"
+
+version: "1.0.0"
 repository-code: "https://github.com/snatua/cofilin-rnaseq-analysis"
-abstract: "RNA-seq processing, differential expression and visualization for Cofilin dosage and heat-stress adaptation in Drosophila melanogaster embryos."
+abstract: "Reproducible RNA-seq analysis of Cofilin dosage, heat stress response, and thermotolerance in Drosophila melanogaster embryos."
+doi: "10.5281/zenodo.24990082"
 keywords:
   - RNA-seq
   - Drosophila melanogaster
   - Cofilin
   - heat stress
   - differential expression
+  - transcriptomics
+  - reproducible research
